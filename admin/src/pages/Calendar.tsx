@@ -108,7 +108,7 @@ export function CalendarPage({ me }: { me: Me }) {
   // Click pe o oră liberă: un meniu mic, ca în Barberly (programare, blochează, eveniment, pauză, liber).
   const [menu, setMenu] = useState<{ x: number; y: number; barberId: string | null; time: string; outside: boolean; day: string } | null>(null);
   const [blockNew, setBlockNew] = useState<{ barberId: string | null; day: string; start: string; kind: BlockKind; label: string; len: number } | null>(null);
-  const [blockOpen, setBlockOpen] = useState<BlockOccurrence | null>(null);
+  const [blockOpen, setBlockOpen] = useState<(BlockOccurrence & { col?: string }) | null>(null);
   // Tragerea cu mouse-ul: ții apăsat pe o programare și o duci la altă oră (sau la alt frizer / altă zi), apoi confirmi.
   const [drag, setDrag] = useState<Drag | null>(null);
   const [moveAsk, setMoveAsk] = useState<Drag | null>(null);
@@ -509,7 +509,7 @@ export function CalendarPage({ me }: { me: Me }) {
                 onClick={(ev) => {
                   ev.stopPropagation();
                   setHover(null);
-                  setBlockOpen(o);
+                  setBlockOpen({ ...o, col: barberId ?? undefined });
                 }}
               >
                 ★ {o.label} ✕
@@ -524,7 +524,7 @@ export function CalendarPage({ me }: { me: Me }) {
               onClick={(ev) => {
                 ev.stopPropagation();
                 setHover(null);
-                setBlockOpen(o);
+                setBlockOpen({ ...o, col: barberId ?? undefined });
               }}
             >
               <span className="cal-ev-time">
@@ -853,6 +853,7 @@ export function CalendarPage({ me }: { me: Me }) {
         <BlockInfo
           o={blockOpen}
           barberName={blockOpen.barberId ? barbers.find((b) => b.id === blockOpen.barberId)?.name ?? '' : 'Toți frizerii'}
+          team={activeBarbers}
           canDelete={me.permissions.timeoff && (me.owner || (me.barberId ? blockOpen.barberId === me.barberId : me.permissions.bookings_all))}
           onClose={() => setBlockOpen(null)}
           onDone={() => {
@@ -1522,30 +1523,86 @@ function BlockModal({
   );
 }
 
-/** Click pe un bloc din calendar: ce e și butonul de ștergere. */
-function BlockInfo({ o, barberName, canDelete, onClose, onDone }: { o: BlockOccurrence; barberName: string; canDelete: boolean; onClose: () => void; onDone: () => void }) {
+/**
+ * Click pe un bloc din calendar: ce e și ștergerea. La un bloc care se repetă alegi „doar ziua aceasta” sau
+ * „toate săptămânile”; la un bloc pentru toți frizerii alegi și la cine (toți sau doar un frizer).
+ */
+function BlockInfo({
+  o,
+  barberName,
+  team,
+  canDelete,
+  onClose,
+  onDone,
+}: {
+  o: BlockOccurrence & { col?: string };
+  barberName: string;
+  team: Barber[];
+  canDelete: boolean;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const { busy, error, run } = useAction();
+  const [onlyDay, setOnlyDay] = useState(o.repeat);
+  // La un bloc pentru toți, implicit frizerul din coloana pe care ai apăsat (în vizualizarea pe zi).
+  const [who, setWho] = useState<string>(!o.barberId && o.col && team.length > 1 ? o.col : '');
+  const whoName = who ? team.find((b) => b.id === who)?.name ?? '' : '';
+  const dayText = longDate(o.start);
   const del = () =>
     run(async () => {
-      if (o.repeat && !window.confirm('Blocul se repetă în fiecare săptămână. Îl ștergi din toate săptămânile?')) return;
-      await api('DELETE', `/admin/blocks/${o.blockId}`);
+      if (!onlyDay && !who && o.repeat && !window.confirm('Blocul se repetă în fiecare săptămână. Îl ștergi din toate săptămânile, la toți?')) return;
+      if (!onlyDay && !who) await api('DELETE', `/admin/blocks/${o.blockId}`);
+      else await api('POST', `/admin/blocks/${o.blockId}/remove`, { day: onlyDay ? o.day : null, barberId: who || null });
       onDone();
     });
+  const what = `${onlyDay || !o.repeat ? `doar pe ${dayText}` : 'din toate săptămânile'}${o.barberId ? '' : who ? `, doar la ${whoName}` : ', la toți frizerii'}`;
   return (
     <Modal title={o.kind === 'lunch' ? 'Pauză de masă' : o.label} onClose={onClose}>
       <p style={{ marginTop: 0 }}>
-        {time(o.start)} – {time(o.end)}, {longDate(o.start)}
+        {time(o.start)} – {time(o.end)}, {dayText}
         <br />
         <span className="muted small">
           {barberName}
           {o.repeat ? ' · se repetă în fiecare săptămână' : ''}
         </span>
       </p>
+      {canDelete && o.repeat ? (
+        <div style={{ marginBottom: 10 }}>
+          <div className="muted small" style={{ marginBottom: 6 }}>
+            Ce ștergi
+          </div>
+          <div className="tabs" style={{ marginBottom: 0 }}>
+            <button type="button" className={onlyDay ? 'on' : ''} onClick={() => setOnlyDay(true)}>
+              Doar ziua aceasta
+            </button>
+            <button type="button" className={!onlyDay ? 'on' : ''} onClick={() => setOnlyDay(false)}>
+              Toate săptămânile
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {canDelete && !o.barberId && team.length > 1 ? (
+        <div style={{ marginBottom: 10 }}>
+          <div className="muted small" style={{ marginBottom: 6 }}>
+            La cine
+          </div>
+          <div className="tabs" style={{ marginBottom: 0, flexWrap: 'wrap' }}>
+            <button type="button" className={!who ? 'on' : ''} onClick={() => setWho('')}>
+              Toți frizerii
+            </button>
+            {team.map((b) => (
+              <button key={b.id} type="button" className={who === b.id ? 'on' : ''} onClick={() => setWho(b.id)}>
+                Doar {b.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {error ? <div className="err">{error}</div> : null}
-      <div className="row" style={{ gap: 8 }}>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         {canDelete ? (
           <button className="danger" disabled={busy} onClick={del}>
-            {o.repeat ? 'Șterge (toate săptămânile)' : 'Șterge, eliberează orele'}
+            Șterge {what}
           </button>
         ) : null}
         <button className="ghost" onClick={onClose}>

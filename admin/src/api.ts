@@ -681,5 +681,6 @@ export type Block = {
   end: string;
   fromDay: string | null;
   untilDay: string | null;
+  skipDays?: string[];
 };
 export type BlockOccurrence = { blockId: string; barberId: string | null; kind: BlockKind; label: string; repeat: boolean; day: string; start: string; end: string };

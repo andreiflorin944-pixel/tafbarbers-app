@@ -31,6 +31,7 @@ export type BlockRow = {
   end_min: number;
   from_day: string | null;
   until_day: string | null;
+  skip_days?: string | null;
   created_at: string;
 };
 
@@ -50,13 +51,15 @@ export const block = (r: BlockRow) => ({
   end: hhmm(r.end_min),
   fromDay: r.from_day,
   untilDay: r.until_day,
+  skipDays: (r.skip_days ?? '').split(',').filter(Boolean),
   createdAt: r.created_at,
 });
 export type Block = ReturnType<typeof block>;
 
 /** Blocul se aplică în ziua locală dată? */
-export function blockOnDay(r: Pick<BlockRow, 'day' | 'weekdays' | 'from_day' | 'until_day'>, day: string) {
+export function blockOnDay(r: Pick<BlockRow, 'day' | 'weekdays' | 'from_day' | 'until_day' | 'skip_days'>, day: string) {
   if (r.day) return r.day === day;
+  if (r.skip_days && r.skip_days.includes(`,${day},`)) return false;
   if (r.from_day && day < r.from_day) return false;
   if (r.until_day && day > r.until_day) return false;
   return wdList(r.weekdays).includes(weekdayOf(day));
@@ -226,4 +229,47 @@ export async function deleteBlock(env: Env, id: string, scopedBarber: string | n
     .bind(...(scopedBarber ? [id, scopedBarber] : [id]))
     .run();
   return !!r.meta.changes;
+}
+
+/**
+ * Șterge doar o parte dintr-un bloc, din calendar:
+ * - `day`: doar ziua aceea (la un bloc recurent, ziua se trece la excepții; restul săptămânilor rămân);
+ * - `barberId`: doar la frizerul acela (un bloc „Toți frizerii” se împarte în câte unul pe frizer, apoi se șterge partea lui).
+ * Fără niciuna, șterge tot blocul. Întoarce dacă a schimbat ceva.
+ */
+export async function removeBlockPart(env: Env, id: string, opts: { day?: string | null; barberId?: string | null }, scopedBarber: string | null) {
+  let r = await env.DB.prepare('SELECT * FROM schedule_blocks WHERE id = ?').bind(id).first<BlockRow>();
+  if (!r) return false;
+  if (scopedBarber && r.barber_id !== scopedBarber) return false;
+  const day = opts.day && isDay(opts.day) ? opts.day : null;
+  const only = opts.barberId || null;
+  if (only && only !== r.barber_id) {
+    if (r.barber_id) throw new HttpError(400, 'invalid_barber');
+    // Blocul e pentru toți: îl împărțim pe frizerii activi, cu aceleași zile, ore și excepții.
+    const team = await env.DB.prepare('SELECT id FROM barbers WHERE active = 1').all<{ id: string }>();
+    if (!team.results.some((b) => b.id === only)) throw new HttpError(404, 'barber_not_found');
+    const stmts = [];
+    let mine: string | null = null;
+    for (const b of team.results) {
+      const nid = newId('blk');
+      if (b.id === only) mine = nid;
+      stmts.push(
+        env.DB.prepare(
+          `INSERT INTO schedule_blocks (id, barber_id, kind, label, day, weekdays, start_min, end_min, from_day, until_day, skip_days, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(nid, b.id, r.kind, r.label, r.day, r.weekdays, r.start_min, r.end_min, r.from_day, r.until_day, r.skip_days ?? null, (r as BlockRow & { created_by?: string }).created_by ?? null, r.created_at),
+      );
+    }
+    stmts.push(env.DB.prepare('DELETE FROM schedule_blocks WHERE id = ?').bind(r.id));
+    await env.DB.batch(stmts);
+    r = (await env.DB.prepare('SELECT * FROM schedule_blocks WHERE id = ?').bind(mine).first<BlockRow>())!;
+  }
+  if (day && r.weekdays) {
+    const skip = new Set((r.skip_days ?? '').split(',').filter(Boolean));
+    skip.add(day);
+    await env.DB.prepare('UPDATE schedule_blocks SET skip_days = ? WHERE id = ?').bind(`,${[...skip].sort().join(',')},`, r.id).run();
+    return true;
+  }
+  await env.DB.prepare('DELETE FROM schedule_blocks WHERE id = ?').bind(r.id).run();
+  return true;
 }
