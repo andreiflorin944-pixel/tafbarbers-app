@@ -322,7 +322,7 @@ function BlocksSection({ me }: { me: Me }) {
   const nameOf = (id: string | null) => (id ? (barbers.find((b) => b.id === id)?.name ?? '?') : 'Toți frizerii');
   const when = (b: Block) =>
     b.repeat
-      ? `${WEEK.filter((d) => b.weekdays.includes(d)).map((d) => WEEKDAYS[d]).join(', ')}${b.fromDay && b.fromDay > today() ? `, din ${date(b.fromDay + 'T12:00:00Z')}` : ''}${b.untilDay ? `, până pe ${date(b.untilDay + 'T12:00:00Z')}` : ''}`
+      ? `${WEEK.filter((d) => b.weekdays.includes(d)).map((d) => WEEKDAYS[d]).join(', ')}${b.fromDay && b.fromDay > today() ? `, din ${date(b.fromDay + 'T12:00:00Z')}` : ''}${b.untilDay ? `, până pe ${date(b.untilDay + 'T12:00:00Z')}` : ''}${(b.skipDays ?? []).filter((d) => d >= today()).length ? `, fără ${(b.skipDays ?? []).filter((d) => d >= today()).map((d) => date(d + 'T12:00:00Z')).join(', ')}` : ''}`
       : date(b.day + 'T12:00:00Z');
   const canDelete = (b: Block) => canEditOff(me, b.barberId);
   const help = blockKind(kind).help;

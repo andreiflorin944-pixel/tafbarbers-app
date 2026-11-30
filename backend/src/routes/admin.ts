@@ -93,7 +93,7 @@ import { HAIRSTYLES, HOME_STYLES, hairstyle } from '../hairstyles';
 import { aiOf } from '../translate';
 import { allLocations, checkLocationId, createLocation, defaultLocationId, updateLocation } from '../locations';
 import { adminWaitlist, checkWaitlist, removeWaitlist } from '../waitlist';
-import { blockOccurrences, createBlock, deleteBlock, listBlocks, type BlockInput } from '../blocks';
+import { blockOccurrences, createBlock, deleteBlock, listBlocks, removeBlockPart, type BlockInput } from '../blocks';
 import { getAppearance, isImageUrl, MEDIA_MAX, MEDIA_TYPES, saveAppearance } from '../appearance';
 import { addAlbumPhoto, BARBER_ALBUM_COL, deleteAlbumPhoto, getAlbum } from '../barberAlbum';
 import { cancelDebt, clientDebts, settleDebts } from '../debts';
@@ -1095,6 +1095,15 @@ adminRoutes.delete('/blocks/:id', async (c) => {
   const scoped = timeOffScope(c);
   // S-au eliberat ore: poate are cineva nevoie de ele pe lista de așteptare.
   if (await deleteBlock(c.env, c.req.param('id')!, scoped)) await waitlistNow(c.env);
+  return c.json({ ok: true });
+});
+
+/** Șterge doar o zi dintr-un bloc recurent și/sau doar la un frizer: { day?: 'AAAA-LL-ZZ', barberId?: string }. */
+adminRoutes.post('/blocks/:id/remove', async (c) => {
+  need(c, 'timeoff');
+  const scoped = timeOffScope(c);
+  const b = await c.req.json<{ day?: string | null; barberId?: string | null }>().catch(() => ({}) as { day?: string | null; barberId?: string | null });
+  if (await removeBlockPart(c.env, c.req.param('id')!, b, scoped)) await waitlistNow(c.env);
   return c.json({ ok: true });
 });
 
