@@ -17,6 +17,8 @@ export type Service = {
   /** Pachetul de sezon (ex. Experiența TAF): doar cu voucherul pachetului, în zilele astea (YYYY-MM-DD). */
   giftPackage?: boolean;
   packageWindow?: { from: string; until: string | null };
+  /** Pachetul se vinde acum, dar clientul nu are voucherul: îl vede cu prețul de cumpărare (lei), fără programare. */
+  packageBuy?: { price: number; value: number };
 };
 
 export type Barber = {

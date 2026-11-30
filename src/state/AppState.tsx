@@ -24,6 +24,8 @@ type Draft = {
 type AppState = {
   business: Business | null;
   services: Service[];
+  /** Pachetul de sezon pe care clientul încă nu-l are (ex. Experiența TAF): se vede la Servicii cu butonul de cumpărare, nu se programează. */
+  packageOffers: Service[];
   /** „Extra fără timp” (ex. Spălat, Ceară pe față), care se pun în plus pe o programare. */
   addons: Service[];
   barbers: Barber[];
@@ -64,6 +66,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const { lang, setLang } = useT();
   const [business, setBusiness] = useState<Business | null>(null);
   const [services, setServices] = useState<Service[]>([]);
+  const [packageOffers, setPackageOffers] = useState<Service[]>([]);
   const [addons, setAddons] = useState<Service[]>([]);
   const [barbers, setBarbers] = useState<Barber[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
@@ -97,7 +100,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       .then(([b, s, br, loc]) => {
         setBusiness(b);
         rememberLook(b.appearance);
-        setServices(s);
+        setServices(s.filter((x) => !x.packageBuy));
+        setPackageOffers(s.filter((x) => x.packageBuy));
         setBarbers(br);
         setLocations(loc);
         loaded.current = true;
@@ -167,6 +171,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     () => ({
       business,
       services,
+      packageOffers,
       addons,
       barbers,
       locations,
@@ -214,11 +219,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         const updated = await api.reportLate(token, id, minutes, note);
         setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...updated } : b)));
       },
-      serviceById: (id) => services.find((s) => s.id === id) ?? addons.find((s) => s.id === id),
+      serviceById: (id) => services.find((s) => s.id === id) ?? addons.find((s) => s.id === id) ?? packageOffers.find((s) => s.id === id),
       barberById: (id) => barbers.find((b) => b.id === id),
       locationById: (id) => locations.find((l) => l.id === id),
     }),
-    [business, services, addons, barbers, locations, promos, loading, loadError, draft, user, token, sessionReady, bookings, refreshBookings],
+    [business, services, packageOffers, addons, barbers, locations, promos, loading, loadError, draft, user, token, sessionReady, bookings, refreshBookings],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

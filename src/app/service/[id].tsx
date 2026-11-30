@@ -12,8 +12,10 @@ import { colors, radius, space } from '@/theme';
 export default function ServiceDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { serviceById, business, resetDraft, setDraft, loading } = useApp();
+  const { lang } = useT();
   const priceText = usePriceLabel();
   const { t } = useT();
+  const lei = (n: number) => (n % 1 ? n.toFixed(2).replace('.', lang === 'en' ? '.' : ',') : String(n));
   const insets = useSafeAreaInsets();
   const service = serviceById(id ?? null);
   // Deschisă direct dintr-un link: așteptăm întâi serviciile de la server.
@@ -45,6 +47,15 @@ export default function ServiceDetail() {
             {business.cancellationPolicy}
           </Text>
         ) : null}
+        {service.packageBuy ? (
+          // Pachetul de sezon fără voucher: se cumpără (pentru el sau cadou), programarea vine după, cu voucherul.
+          <View style={{ marginTop: space.lg, gap: space.md }}>
+            <Text style={[styles.text, { lineHeight: 22 }]}>
+              {t('service.packageOnly', { value: lei(service.packageBuy.value), price: lei(service.packageBuy.price) })}
+            </Text>
+            <Button title={t('service.buyPackage', { price: lei(service.packageBuy.price) })} onPress={() => router.push('/gift-cards')} />
+          </View>
+        ) : (
         <View style={{ marginTop: space.lg }}>
           <Button
             title={t('service.book')}
@@ -56,6 +67,7 @@ export default function ServiceDetail() {
             }}
           />
         </View>
+        )}
       </View>
     </ScrollView>
   );
