@@ -721,9 +721,9 @@ adminRoutes.post('/services', ownerOnly, async (c) => {
   if (b.addon) b.durationMin = 0;
   const v = serviceValues(b, true);
   await c.env.DB.prepare(
-    'INSERT INTO services (id, name, description, duration_min, price_bani, color, image_url, sort, active, members_only, addon) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO services (id, name, description, duration_min, price_bani, color, image_url, sort, active, members_only, addon, gift_package) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   )
-    .bind(id, v.name, v.description ?? '', v.duration_min, v.price_bani, v.color ?? '#3B3FE0', v.image_url ?? null, v.sort ?? 0, v.active ?? 1, v.members_only ?? 0, b.addon ? 1 : 0)
+    .bind(id, v.name, v.description ?? '', v.duration_min, v.price_bani, v.color ?? '#3B3FE0', v.image_url ?? null, v.sort ?? 0, v.active ?? 1, v.members_only ?? 0, b.addon ? 1 : 0, v.gift_package ?? 0)
     .run();
   // Serviciu nou: implicit îl fac toți frizerii.
   await c.env.DB.prepare('INSERT INTO barber_services (barber_id, service_id) SELECT id, ? FROM barbers').bind(id).run();
@@ -764,6 +764,7 @@ type ServiceInput = {
   sort?: number;
   active?: boolean;
   membersOnly?: boolean;
+  giftPackage?: boolean;
   /** Doar la creare: „extra fără timp” (ex. Spălat), cu preț și fără durată. */
   addon?: boolean;
 };
@@ -790,7 +791,8 @@ function serviceValues(b: ServiceInput, create: boolean) {
   if (b.sort !== undefined) v.sort = Number(b.sort) || 0;
   if (b.active !== undefined) v.active = b.active ? 1 : 0;
   if (b.membersOnly !== undefined) v.members_only = b.membersOnly ? 1 : 0;
-  return v as { name: string; description?: string; duration_min: number; price_bani: number; color?: string; image_url?: string | null; sort?: number; active?: number; members_only?: number };
+  if (b.giftPackage !== undefined) v.gift_package = b.giftPackage ? 1 : 0;
+  return v as { name: string; description?: string; duration_min: number; price_bani: number; color?: string; image_url?: string | null; sort?: number; active?: number; members_only?: number; gift_package?: number };
 }
 
 // --- Frizeri, programul și serviciile lor ---

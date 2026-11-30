@@ -103,6 +103,9 @@ const MESSAGES: Record<string, string> = {
   package_value_required: 'Scrie valoarea pachetului (prețul normal, ex. 180).',
   package_price_too_high: 'Prețul de ofertă trebuie să fie mai mic decât valoarea pachetului.',
   package_name_required: 'Scrie numele pachetului.',
+  voucher_from_required: 'Alege ziua de la care e valabil voucherul.',
+  invalid_days: 'Numărul de zile de valabilitate nu e corect (1–730).',
+  gift_card_not_yet: 'Voucherul pachetului se poate folosi abia de la ziua lui de început.',
   invalid_hours: 'Verifică intervalele de program (sfârșitul după început).',
   invalid_range: 'Verifică datele (sfârșitul după început).',
   not_sendable: 'Campania a fost deja trimisă.',
@@ -361,6 +364,7 @@ export type Service = {
   active: boolean;
   /** Îl văd doar membrii TAF Club (sau cei cu abonament activ). */
   membersOnly?: boolean;
+  giftPackage?: boolean;
   /** „Extra fără timp” (ex. Spălat, Ceară pe față): se pune pe o programare, are preț, nu are durată. */
   addon?: boolean;
 };

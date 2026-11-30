@@ -56,7 +56,8 @@ export function ServicesPage(_: { me: Me }) {
                   </td>
                   <td>{s.sort}</td>
                   <td>
-                    {s.active ? null : <span className="pill off">ascuns</span>} {s.membersOnly ? <span className="pill confirmed">TAF Club</span> : null}
+                    {s.active ? null : <span className="pill off">ascuns</span>} {s.membersOnly ? <span className="pill confirmed">TAF Club</span> : null}{' '}
+                    {s.giftPackage ? <span className="pill confirmed">doar cu voucher pachet</span> : null}
                   </td>
                 </tr>
               ))}
@@ -140,6 +141,7 @@ function ServiceModal({ s, onClose, onDone }: { s: Partial<Service>; onClose: ()
     sort: Number(v.sort) || 0,
     active: v.active !== false,
     membersOnly: !!v.membersOnly,
+    giftPackage: !!v.giftPackage,
     translations: tr,
     ...(addon && { durationMin: 0, addon: true, membersOnly: false }),
   };
@@ -194,6 +196,16 @@ function ServiceModal({ s, onClose, onDone }: { s: Partial<Service>; onClose: ()
         <label className="check" style={addon ? { display: 'none' } : undefined}>
           <input type="checkbox" checked={!!v.membersOnly} onChange={(e) => set({ membersOnly: e.target.checked })} /> Doar pentru membrii TAF Club
         </label>
+        <label className="check" style={addon ? { display: 'none' } : undefined}>
+          <input type="checkbox" checked={!!v.giftPackage} onChange={(e) => set({ giftPackage: e.target.checked })} /> Doar cu voucherul pachetului de sezon (ex. Experiența TAF)
+        </label>
+        {v.giftPackage ? (
+          <div className="muted small" style={{ marginTop: -6 }}>
+            Îl văd și se pot programa la el doar clienții care au voucherul pachetului (cumpărat de ei sau primit cadou pe numărul lor), doar în zilele
+            setate la Marketing → Campanie de sezon (ex. de pe 4 ianuarie până expiră voucherul). Codul voucherului apare în notița programării. Din panou îl
+            puteți programa oricui.
+          </div>
+        ) : null}
         {v.membersOnly ? (
           <div className="muted small" style={{ marginTop: -6 }}>
             Serviciul apare în aplicație doar clienților cu abonament activ sau marcați ca membri TAF Club în fișa lor. În panou îl vedeți toți.

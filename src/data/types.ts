@@ -14,6 +14,9 @@ export type Service = {
   addon?: boolean;
   /** Reducerea din bannerul activ (ex. -15%); prețurile din aplicație o includ deja. */
   offer?: { percent: number; until: string | null };
+  /** Pachetul de sezon (ex. Experiența TAF): doar cu voucherul pachetului, în zilele astea (YYYY-MM-DD). */
+  giftPackage?: boolean;
+  packageWindow?: { from: string; until: string | null };
 };
 
 export type Barber = {
@@ -313,6 +316,7 @@ export type GiftCard = {
   promoCode?: string | null;
   packageName?: string | null;
   packageItems?: string | null;
+  validFrom?: string | null;
 };
 /** Prețul cardului cadou cu un cod de reducere. */
 export type GiftPromoQuote = { code: string; amount: number; discount: number; price: number };

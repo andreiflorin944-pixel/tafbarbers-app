@@ -7,6 +7,7 @@ import { EMAIL_WORDS, langKey, publicBase, sendBrandEmail } from './emailLayout'
 import { getBusiness, getSetting, setSetting } from './db';
 import { sha256 } from './auth';
 import { giftBase, quotePromo } from './giftPromo';
+import { getSeasonCampaign, packageValidity } from './seasonCampaign';
 import { HttpError, type Env } from './env';
 import { sendPush, sendSms } from './notify';
 import { giveBonus, parseReward, type Reward } from './referrals';
@@ -383,7 +384,7 @@ export async function freeSlotsSoon(env: Env, now: Date, windowHours: number) {
   const day = localDay(tz, now);
   const svc = await env.DB.prepare(
     `SELECT s.id FROM services s LEFT JOIN bookings b ON b.service_id = s.id AND b.created_at > ?
-     WHERE s.active = 1 AND s.addon = 0 GROUP BY s.id ORDER BY count(b.id) DESC, s.sort LIMIT 1`,
+     WHERE s.active = 1 AND s.addon = 0 AND s.gift_package = 0 GROUP BY s.id ORDER BY count(b.id) DESC, s.sort LIMIT 1`,
   )
     .bind(iso(new Date(now.getTime() - 90 * 86_400_000)))
     .first<{ id: string }>();
@@ -540,6 +541,8 @@ export type GiftCardRow = {
   promo_code?: string | null;
   package_name?: string | null;
   package_items?: string | null;
+  valid_from?: string | null;
+  booking_id?: string | null;
   web_buyer_name?: string | null;
   buyer_name?: string | null;
   web_buyer_phone?: string | null;
@@ -557,6 +560,7 @@ export const giftCard = (r: GiftCardRow, showCode: boolean) => {
     price: (r.price_bani ?? r.amount_bani) / 100,
     ...(r.promo_code !== undefined && { promoCode: r.promo_code }),
     ...(r.package_name !== undefined && { packageName: r.package_name, packageItems: r.package_items ?? null }),
+    ...(r.valid_from !== undefined && { validFrom: r.valid_from ?? null }),
     balance: r.balance_bani / 100,
     recipientName: r.recipient_name,
     recipientPhone: r.recipient_phone,
@@ -612,12 +616,22 @@ export async function activateGiftCard(env: Env, id: string, adminId: string | n
   const now = new Date();
   // Valabil până la sfârșitul ultimei zile, ora României (vara și iarna), socotit de la ziua locală de azi.
   const tz = env.TIMEZONE || 'Europe/Bucharest';
-  const expires = iso(new Date(localToUtc(tz, addDays(localDay(tz, now), Math.round(s.validMonths * 30.5)), 1440).getTime() - 1000));
+  let expires = iso(new Date(localToUtc(tz, addDays(localDay(tz, now), Math.round(s.validMonths * 30.5)), 1440).getTime() - 1000));
+  // Voucherul pachetului de sezon: valabil de la ziua din campanie (ex. 1 ianuarie), atâtea zile (ex. 60).
+  let validFrom: string | null = null;
+  const pk = await env.DB.prepare('SELECT package_name FROM gift_cards WHERE id = ?').bind(id).first<{ package_name: string | null }>();
+  if (pk?.package_name) {
+    const v = packageValidity(env, await getSeasonCampaign(env));
+    if (v) {
+      expires = v.expiresAt;
+      validFrom = v.validFrom;
+    }
+  }
   const r = await env.DB.prepare(
-    `UPDATE gift_cards SET status = 'active', paid_by = ?, paid_at = ?, expires_at = ?, pay_method = coalesce(?, pay_method), payment_ref = coalesce(?, payment_ref)
+    `UPDATE gift_cards SET status = 'active', paid_by = ?, paid_at = ?, expires_at = ?, valid_from = ?, pay_method = coalesce(?, pay_method), payment_ref = coalesce(?, payment_ref)
      WHERE id = ? AND status = 'pending'`,
   )
-    .bind(adminId, iso(now), expires, pay?.method ?? null, pay?.ref ?? null, id)
+    .bind(adminId, iso(now), expires, validFrom, pay?.method ?? null, pay?.ref ?? null, id)
     .run();
   if (!r.meta.changes) throw new HttpError(409, 'not_pending');
   const g = (await env.DB.prepare(
@@ -690,6 +704,7 @@ export async function redeemGiftCard(env: Env, code: string, wantBani: number) {
   const g = await env.DB.prepare('SELECT * FROM gift_cards WHERE code = ?').bind(norm).first<GiftCardRow>();
   if (!g || g.status !== 'active') throw new HttpError(404, 'gift_card_not_found');
   if (g.expires_at && g.expires_at < iso(new Date())) throw new HttpError(409, 'gift_card_expired');
+  if (g.valid_from && localDay(env.TIMEZONE || 'Europe/Bucharest', new Date()) < g.valid_from) throw new HttpError(409, 'gift_card_not_yet');
   const take = Math.min(g.balance_bani, Math.max(0, Math.round(wantBani)));
   if (!take) throw new HttpError(409, 'gift_card_empty');
   const r = await env.DB.prepare(

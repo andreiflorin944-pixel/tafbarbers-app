@@ -306,9 +306,12 @@ function GiftRow({ g, from, to, onCancel, onPay, shop }: { g: GiftCard; from?: s
       ) : null}
       {g.status === 'active' ? (
         <Text style={styles.muted}>
-          {t('gift.balance', { n: g.balance })}
-          {until ? ` · ${until}` : ''}. {t('gift.sayCode')}
+          {g.packageName ? '' : `${t('gift.balance', { n: g.balance })}${until ? ` · ${until}` : ''}. `}
+          {g.packageName ? t('gift.packageBook') : t('gift.sayCode')}
         </Text>
+      ) : null}
+      {g.status === 'active' && g.packageName && g.validFrom ? (
+        <Text style={[styles.muted, { fontSize: 13 }]}>{t('gift.validFromTo', { from: formatDate(new Date(`${g.validFrom}T12:00:00`)), to: g.expiresAt ? formatDate(new Date(g.expiresAt)) : '' })}</Text>
       ) : null}
       {g.promoCode && g.price != null && g.price !== g.amount ? <Text style={[styles.muted, { fontSize: 13 }]}>{t('gift.paidWith', { p: money(g.price, lang), code: g.promoCode })}</Text> : null}
       {g.message ? <Text style={[styles.text, { fontStyle: 'italic' }]}>„{g.message}”</Text> : null}

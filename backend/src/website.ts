@@ -360,7 +360,7 @@ export async function llmsTxt(env: Env) {
   const origin = siteOrigin(env, w);
   const [biz, svc, barbers, own, hours] = await Promise.all([
     getBusiness(env),
-    env.DB.prepare('SELECT id, name, description, duration_min, price_bani, addon FROM services WHERE active = 1 AND members_only = 0 ORDER BY addon, sort, name LIMIT 60').all<{
+    env.DB.prepare('SELECT id, name, description, duration_min, price_bani, addon FROM services WHERE active = 1 AND members_only = 0 AND gift_package = 0 ORDER BY addon, sort, name LIMIT 60').all<{
       id: string;
       name: string;
       description: string;

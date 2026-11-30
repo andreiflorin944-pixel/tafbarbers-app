@@ -1,3 +1,4 @@
+import { packageVoucherFor } from './giftPackage';
 import { newId } from './auth';
 import { booking, getBusiness, type BookingRow } from './db';
 import { HttpError, onlinePaymentsOn, type Env } from './env';
@@ -76,9 +77,9 @@ export async function createBooking(
 ) {
   const start = new Date(input.start);
   if (Number.isNaN(start.getTime())) throw new HttpError(400, 'invalid_start');
-  const service = await env.DB.prepare('SELECT id, duration_min, price_bani, addon FROM services WHERE id = ?')
+  const service = await env.DB.prepare('SELECT id, duration_min, price_bani, addon, gift_package FROM services WHERE id = ?')
     .bind(input.serviceId)
-    .first<{ id: string; duration_min: number; price_bani: number; addon: number }>();
+    .first<{ id: string; duration_min: number; price_bani: number; addon: number; gift_package: number }>();
   if (!service) throw new HttpError(404, 'service_not_found');
   // „Extra fără timp” (ex. Spălat) nu e o programare de sine stătătoare.
   if (service.addon) throw new HttpError(400, 'addon_not_bookable');
@@ -90,7 +91,8 @@ export async function createBooking(
     const biz = await getBusiness(env);
     const maxDays = biz.maxDaysAhead ?? 30;
     // Pe zile, ca în lista orelor libere și la lista de așteptare: ultima zi permisă se poate rezerva toată.
-    if (localDay(env.TIMEZONE, start) > addDays(localDay(env.TIMEZONE, new Date()), maxDays)) throw new HttpError(400, 'too_far_ahead');
+    // Pachetul de sezon are zilele lui (ex. 4 ianuarie – 1 martie), verificate la orele libere.
+    if (!service.gift_package && localDay(env.TIMEZONE, start) > addDays(localDay(env.TIMEZONE, new Date()), maxDays)) throw new HttpError(400, 'too_far_ahead');
     // Orele „doar membri” se verifică din nou aici: un client fără abonament nu le poate lua nici trimițând ora direct.
     const slots = await availability(env, {
       serviceId: input.serviceId,
@@ -100,6 +102,7 @@ export async function createBooking(
       access: input.source === 'admin' ? 'staff' : await accessFor(env, input.clientId),
       anyTime: input.source === 'admin',
       extraServiceIds: extraIds,
+      clientId: input.clientId,
     });
     const slot = slots.find((s) => Date.parse(s.start) === start.getTime());
     if (!slot) throw new HttpError(409, 'slot_unavailable');
@@ -161,6 +164,15 @@ export async function createBooking(
     throw new HttpError(409, 'slot_unavailable');
   }
   if (extras.length) await insertExtras(env, id, extras);
+  // Pachetul de sezon: voucherul clientului se leagă de programare (un voucher = o programare), iar codul apare în notiță,
+  // ca echipa să-l scrie la „Card cadou” când marchează programarea plătită.
+  if (service.gift_package) {
+    const v = await packageVoucherFor(env, input.clientId);
+    if (v) {
+      await env.DB.prepare('UPDATE gift_cards SET booking_id = ? WHERE id = ?').bind(id, v.id).run();
+      await env.DB.prepare(`UPDATE bookings SET note = trim(note || ' ' || ?) WHERE id = ?`).bind(`Voucher pachet: ${v.code}`, id).run();
+    }
+  }
 
   const created = (await getBooking(env, id))!;
   // Clientul are acum programare confirmată în ziua aceea: iese de pe lista de așteptare pentru serviciul ăsta.

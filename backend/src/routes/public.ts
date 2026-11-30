@@ -1,3 +1,4 @@
+import { packageWindowFor } from '../giftPackage';
 import { Hono } from 'hono';
 import { appAnalyticsOn } from '../tracking';
 import { getAutomations, nearbyConfig } from '../growth';
@@ -142,7 +143,11 @@ publicRoutes.get('/services', async (c) => {
     serviceOffers(c.env),
   ]);
   // `offer`: reducerea din bannerul activ; aplicația arată prețul redus, iar serverul îl pune la programare.
-  const list = r.results.map((x) => ({ ...service(x), ...(offers.has(x.id) && { offer: offers.get(x.id) }) }));
+  // Pachetul de sezon (ex. Experiența TAF): îl văd doar clienții cu voucherul pachetului (și echipa), cu zilele în care se pot programa.
+  const win = r.results.some((x) => x.gift_package) && who?.kind === 'client' ? await packageWindowFor(c.env, who.id) : null;
+  const list = r.results
+    .filter((x) => !x.gift_package || who?.kind === 'admin' || win)
+    .map((x) => ({ ...service(x), ...(offers.has(x.id) && { offer: offers.get(x.id) }), ...(x.gift_package && win && { packageWindow: { from: win.from, until: win.until } }) }));
   return c.json(await localize(c.env, c.req.query('lang'), list, ['name', 'description']));
 });
 
@@ -161,13 +166,13 @@ publicRoutes.get('/next-free', async (c) => {
     serviceId =
       (
         await c.env.DB.prepare(
-          `SELECT b.service_id AS id FROM bookings b JOIN services s ON s.id = b.service_id AND s.active = 1 AND s.addon = 0${access === 'public' ? ' AND s.members_only = 0' : ''} WHERE b.client_id = ? ORDER BY b.starts_at DESC LIMIT 1`,
+          `SELECT b.service_id AS id FROM bookings b JOIN services s ON s.id = b.service_id AND s.active = 1 AND s.addon = 0${access === 'public' ? ' AND s.members_only = 0' : ''} WHERE b.client_id = ? AND s.gift_package = 0 ORDER BY b.starts_at DESC LIMIT 1`,
         )
           .bind(who.id)
           .first<{ id: string }>()
       )?.id ?? null;
   }
-  if (!serviceId) serviceId = (await c.env.DB.prepare('SELECT id FROM services WHERE active = 1 AND members_only = 0 AND addon = 0 ORDER BY sort, name LIMIT 1').first<{ id: string }>())?.id ?? null;
+  if (!serviceId) serviceId = (await c.env.DB.prepare('SELECT id FROM services WHERE active = 1 AND members_only = 0 AND addon = 0 AND gift_package = 0 ORDER BY sort, name LIMIT 1').first<{ id: string }>())?.id ?? null;
   if (!serviceId) return c.json(null);
   const biz = await getBusiness(c.env);
   const today = localDay(c.env.TIMEZONE, new Date());
@@ -246,12 +251,14 @@ publicRoutes.get('/availability', async (c) => {
   const who = await optionalSession(c);
   const access = who?.kind === 'admin' ? 'staff' : await accessFor(c.env, who?.id);
   // Panoul poate programa și în zilele trecute (ex. o programare uitată); clienții doar de azi încolo.
-  if ((day < today && who?.kind !== 'admin') || day > addDays(today, biz.maxDaysAhead ?? 30)) return c.json([]);
+  // Pachetul de sezon are zilele lui (ex. de pe 4 ianuarie până expiră voucherul), nu limita obișnuită de zile înainte.
+  const pkg = (await c.env.DB.prepare('SELECT gift_package FROM services WHERE id = ?').bind(serviceId).first<{ gift_package: number }>())?.gift_package;
+  if ((day < today && who?.kind !== 'admin') || (!pkg && day > addDays(today, biz.maxDaysAhead ?? 30))) return c.json([]);
   // Panoul, la mutarea unei programări: ora ei de acum contează ca liberă (`exclude` = programarea mutată).
   const exclude = who?.kind === 'admin' ? c.req.query('exclude') || undefined : undefined;
   // `extra=a,b`: servicii adăugate la aceeași programare (durata lor se adună).
   const extraServiceIds = (c.req.query('extra') ?? '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8);
-  return c.json(await availability(c.env, { serviceId, barberId: barberId || null, locationId, day, access, excludeBookingId: exclude, anyTime: who?.kind === 'admin', extraServiceIds }));
+  return c.json(await availability(c.env, { serviceId, barberId: barberId || null, locationId, day, access, excludeBookingId: exclude, anyTime: who?.kind === 'admin', extraServiceIds, clientId: who?.kind === 'client' ? who.id : null }));
 });
 
 publicRoutes.get('/legal/:doc', async (c) => {

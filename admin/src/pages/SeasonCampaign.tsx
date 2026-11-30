@@ -26,9 +26,12 @@ type Season = {
   packageName: string;
   packageItems: string;
   packagePrice: number | null;
+  voucherFrom: string;
+  voucherDays: number | null;
+  bookFrom: string;
   version: number;
 };
-type Preset = Pick<Season, 'target' | 'kicker' | 'title' | 'text' | 'cta' | 'wish' | 'imageUrl' | 'amount'> & Partial<Pick<Season, 'packageName' | 'packageItems' | 'packagePrice'>> & { label: string; dates: () => [string, string] };
+type Preset = Pick<Season, 'target' | 'kicker' | 'title' | 'text' | 'cta' | 'wish' | 'imageUrl' | 'amount'> & Partial<Pick<Season, 'packageName' | 'packageItems' | 'packagePrice' | 'voucherFrom' | 'voucherDays' | 'bookFrom'>> & { label: string; dates: () => [string, string] };
 
 const t3 = (ro: string, en: string, fr: string): Texts => ({ ro, en, fr });
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -90,9 +93,12 @@ const PRESETS: Record<Theme, Preset> = {
     packageName: 'Experiența TAF',
     packageItems: 'Tuns, Aranjarea bărbii, 2 spălări, Prosop cald, Masaj capilar',
     packagePrice: 149.99,
+    voucherFrom: `${upcoming('12-24') + 1}-01-01`,
+    voucherDays: 60,
+    bookFrom: `${upcoming('12-24') + 1}-01-04`,
     dates: () => {
       const y = upcoming('12-24');
-      return [later(today(), `${y}-11-15`), `${y}-12-24`];
+      return [later(today(), `${y}-12-01`), `${y}-12-24`];
     },
   },
   easter: {
@@ -191,7 +197,7 @@ export function SeasonCampaignPage({ me }: { me: Me }) {
   const pickTheme = (theme: Theme) => {
     const p = PRESETS[theme];
     const [startsAt, endsAt] = p.dates();
-    set({ theme, target: p.target, kicker: p.kicker, title: p.title, text: p.text, cta: p.cta, wish: p.wish, imageUrl: p.imageUrl, amount: p.amount, packageName: p.packageName ?? v.packageName, packageItems: p.packageItems ?? v.packageItems, packagePrice: p.packagePrice ?? null, startsAt, endsAt });
+    set({ theme, target: p.target, kicker: p.kicker, title: p.title, text: p.text, cta: p.cta, wish: p.wish, imageUrl: p.imageUrl, amount: p.amount, packageName: p.packageName ?? v.packageName, packageItems: p.packageItems ?? v.packageItems, packagePrice: p.packagePrice ?? null, voucherFrom: p.voucherFrom ?? '', voucherDays: p.voucherDays ?? null, bookFrom: p.bookFrom ?? '', startsAt, endsAt });
   };
   const save = () =>
     run(async () => {
@@ -297,6 +303,21 @@ export function SeasonCampaignPage({ me }: { me: Me }) {
                   style={{ maxWidth: 140 }}
                 />
               </Field>
+              <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+                <Field label="Voucherul e valabil de la (gol = de la cumpărare)">
+                  <input type="date" disabled={!owner} value={v.voucherFrom} onChange={(e) => set({ voucherFrom: e.target.value })} />
+                </Field>
+                <Field label="Câte zile e valabil">
+                  <input type="number" min={1} max={730} disabled={!owner} value={v.voucherDays ?? ''} onChange={(e) => set({ voucherDays: e.target.value ? Number(e.target.value) : null })} style={{ maxWidth: 110 }} />
+                </Field>
+                <Field label="Programări cu pachetul de la">
+                  <input type="date" disabled={!owner} value={v.bookFrom} onChange={(e) => set({ bookFrom: e.target.value })} />
+                </Field>
+              </div>
+              <p className="muted small" style={{ margin: 0 }}>
+                Perioada de vânzare e cea de sus („De la” / „Până la”). Ca să se poată programa la pachet, fă-l și serviciu: Servicii → serviciu nou →
+                bifează „Doar cu voucherul pachetului de sezon”. Schimbările de valabilitate se aplică și voucherelor deja vândute.
+              </p>
             </div>
           ) : null}
           {v.target === 'gift_card' ? (

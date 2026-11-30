@@ -1,3 +1,4 @@
+import { packageWindowFor } from './giftPackage';
 import type { Env } from './env';
 import { HttpError } from './env';
 import { getBusiness } from './db';
@@ -51,6 +52,8 @@ export async function availability(
     excludeBookingId?: string;
     access?: Access;
     anyTime?: boolean;
+    /** Clientul care se programează: pentru serviciul pachetului de sezon contează dacă are voucherul. */
+    clientId?: string | null;
     /** Servicii adăugate la aceeași programare: durata lor se adună, iar frizerul trebuie să le facă pe toate. */
     extraServiceIds?: string[];
   },
@@ -58,14 +61,19 @@ export async function availability(
   const access = opts.access ?? 'public';
   const biz = await getBusiness(env);
   const tz = env.TIMEZONE;
-  const service = await env.DB.prepare('SELECT duration_min, members_only, addon FROM services WHERE id = ? AND active = 1')
+  const service = await env.DB.prepare('SELECT duration_min, members_only, addon, gift_package FROM services WHERE id = ? AND active = 1')
     .bind(opts.serviceId)
-    .first<{ duration_min: number; members_only: number; addon: number }>();
+    .first<{ duration_min: number; members_only: number; addon: number; gift_package: number }>();
   if (!service) throw new HttpError(404, 'service_not_found');
   // „Extra fără timp” (ex. Spălat) nu se programează singur, doar se adaugă la o programare.
   if (service.addon) return [];
   // Serviciu „doar membri”: fără TAF Club nu are ore (și nu se poate programa nici trimițând ora direct).
   if (service.members_only && access === 'public') return [];
+  // Pachetul de sezon (ex. Experiența TAF): doar cu voucherul pachetului și doar în zilele permise (ex. de pe 4 ianuarie).
+  if (service.gift_package && access !== 'staff') {
+    const w = await packageWindowFor(env, opts.clientId);
+    if (!w || opts.day < w.from || (w.until && opts.day > w.until)) return [];
+  }
 
   let barbers = await eligibleBarbers(env, opts.serviceId, opts.barberId, opts.locationId ?? null);
   // Serviciile adăugate: doar frizerii care le fac pe toate; fiecare cu durata lui (sau cea standard).
