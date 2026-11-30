@@ -62,8 +62,10 @@ async function client(name) {
 const ana = await client('Fara Voucher');
 const ion = await client('Are Voucher');
 
-r = await req('GET', '/services', null, ana.tok); ok(!r.body.some((s) => s.id === svc), 'no voucher: package not in services');
-r = await req('GET', '/services'); ok(!r.body.some((s) => s.id === svc), 'guest: package not in services');
+r = await req('GET', '/services', null, ana.tok);
+let pa = r.body.find((s) => s.id === svc);
+ok(pa && pa.packageBuy?.price === 149.99 && pa.packageBuy.value === 180 && !pa.packageWindow, 'no voucher: package shown to buy (149.99), not bookable');
+r = await req('GET', '/services'); ok(r.body.find((s) => s.id === svc)?.packageBuy?.price === 149.99, 'guest: package shown to buy');
 r = await req('GET', '/services', null, at); ok(r.body.some((s) => s.id === svc), 'staff sees the package service');
 
 // Voucher vândut la salon pentru Ion (pe numărul lui).
@@ -90,9 +92,15 @@ r = await req('POST', '/bookings', { serviceId: svc, start: slot.start }, ana.to
 r = await req('POST', '/bookings', { serviceId: svc, start: slot.start, barberId: slot.barberId }, ion.tok);
 ok(r.status === 201 && (r.body.note ?? '').includes(code), `booked, note has voucher code (${r.body.note})`);
 const bk = r.body.id;
-r = await req('GET', '/services', null, ion.tok); ok(!r.body.some((s) => s.id === svc), 'voucher used by the booking: package hidden');
+r = await req('GET', '/services', null, ion.tok); ok(r.body.find((s) => s.id === svc)?.packageBuy && !r.body.find((s) => s.id === svc)?.packageWindow, 'voucher used by the booking: package only to buy again');
 r = await req('POST', `/bookings/${bk}/cancel`, null, ion.tok);
 r = await req('GET', '/services', null, ion.tok); ok(r.body.some((s) => s.id === svc), 'booking cancelled: voucher free again');
+
+// Vânzarea s-a terminat (după 24 decembrie): cine n-are voucher nu mai vede pachetul.
+await req('PUT', '/admin/season-campaign', { endsAt: day(-1), startsAt: day(-5) }, at);
+r = await req('GET', '/services', null, ana.tok); ok(!r.body.some((s) => s.id === svc), 'sale over: package hidden for clients without voucher');
+r = await req('GET', '/services', null, ion.tok); ok(r.body.find((s) => s.id === svc)?.packageWindow, 'sale over: voucher holder still books');
+await req('PUT', '/admin/season-campaign', { startsAt: day(-1), endsAt: day(10) }, at);
 
 // Valabilitatea schimbată în panou se aplică și voucherelor deja vândute.
 await req('PUT', '/admin/season-campaign', { voucherDays: 30 }, at);

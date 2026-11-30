@@ -2,7 +2,7 @@ import { packageWindowFor } from '../giftPackage';
 import { Hono } from 'hono';
 import { appAnalyticsOn } from '../tracking';
 import { getAutomations, nearbyConfig } from '../growth';
-import { activeSeason, seasonPromo } from '../seasonCampaign';
+import { activePackage, activeSeason, seasonPromo } from '../seasonCampaign';
 import { publicRaffle, raffleRules } from '../raffle';
 import { publicAppVersions } from '../stores';
 import { attributeQr, ipHash } from '../qr';
@@ -143,11 +143,19 @@ publicRoutes.get('/services', async (c) => {
     serviceOffers(c.env),
   ]);
   // `offer`: reducerea din bannerul activ; aplicația arată prețul redus, iar serverul îl pune la programare.
-  // Pachetul de sezon (ex. Experiența TAF): îl văd doar clienții cu voucherul pachetului (și echipa), cu zilele în care se pot programa.
-  const win = r.results.some((x) => x.gift_package) && who?.kind === 'client' ? await packageWindowFor(c.env, who.id) : null;
+  // Pachetul de sezon (ex. Experiența TAF): cine are voucherul pachetului primește zilele în care se poate programa (`packageWindow`).
+  // Ceilalți îl văd cât timp pachetul se vinde (ex. 1–24 decembrie), cu prețul de cumpărare (`packageBuy`), dar nu se pot programa la el.
+  const hasPkg = r.results.some((x) => x.gift_package);
+  const win = hasPkg && who?.kind === 'client' ? await packageWindowFor(c.env, who.id) : null;
+  const sale = hasPkg && !win && who?.kind !== 'admin' ? await activePackage(c.env) : null;
   const list = r.results
-    .filter((x) => !x.gift_package || who?.kind === 'admin' || win)
-    .map((x) => ({ ...service(x), ...(offers.has(x.id) && { offer: offers.get(x.id) }), ...(x.gift_package && win && { packageWindow: { from: win.from, until: win.until } }) }));
+    .filter((x) => !x.gift_package || who?.kind === 'admin' || win || sale)
+    .map((x) => ({
+      ...service(x),
+      ...(offers.has(x.id) && { offer: offers.get(x.id) }),
+      ...(x.gift_package && win && { packageWindow: { from: win.from, until: win.until } }),
+      ...(x.gift_package && !win && sale && { packageBuy: { price: sale.price, value: sale.value } }),
+    }));
   return c.json(await localize(c.env, c.req.query('lang'), list, ['name', 'description']));
 });
 

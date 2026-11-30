@@ -131,6 +131,10 @@ export function ServiceRow({
   duration?: number;
 }) {
   const priceText = usePriceLabel();
+  const { t, lang } = useT();
+  // Pachetul de sezon fără voucher: arătăm prețul de cumpărare (ex. 149,99 lei), nu valoarea lui la salon.
+  const buy = service.packageBuy?.price;
+  const buyText = buy ? t('common.lei', { n: buy % 1 ? buy.toFixed(2).replace('.', lang === 'en' ? '.' : ',') : String(buy) }) : null;
   return (
     <Card onPress={onPress} selected={selected} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
       {service.imageUrl ? (
@@ -143,6 +147,7 @@ export function ServiceRow({
       <View style={{ flex: 1 }}>
         <Text style={styles.cardTitle}>{service.name}</Text>
         {service.membersOnly ? <Text style={styles.clubBadge}>TAF Club</Text> : null}
+        {service.packageBuy ? <Text style={styles.clubBadge}>{t('service.packageBadge')}</Text> : null}
         {/* La rezervare, serviciul ales își arată descrierea întreagă (din panou → Servicii → Descriere). */}
         {service.description ? (
           <Text style={styles.muted} numberOfLines={selected ? undefined : 2}>
@@ -151,7 +156,7 @@ export function ServiceRow({
         ) : null}
       </View>
       <View style={{ alignItems: 'flex-end' }}>
-        <Text style={styles.price}>{price ?? priceText(service)}</Text>
+        <Text style={styles.price}>{price ?? buyText ?? priceText(service)}</Text>
         <Text style={styles.muted}>{duration ?? service.durationMin} min</Text>
       </View>
     </Card>
