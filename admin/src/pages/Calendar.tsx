@@ -502,7 +502,18 @@ export function CalendarPage({ me }: { me: Me }) {
           // „Doar membri” rămâne o zonă colorată (orele sunt de lucru); pauzele și liberele sunt carduri gri.
           return o.kind === 'members' ? (
             <div key={o.blockId} className="cal-block members" style={{ top: (s - startMin) * PX, height: (e - s) * PX, ['--c' as string]: blockKind(o.kind).color }} title={title}>
-              <span>{o.label}</span>
+              {/* Zona rămâne liberă pentru click pe ore; doar eticheta deschide fereastra cu „Șterge”. */}
+              <button
+                type="button"
+                title="Vezi ora TAF Club și șterge-o"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  setHover(null);
+                  setBlockOpen(o);
+                }}
+              >
+                ★ {o.label} ✕
+              </button>
             </div>
           ) : (
             <div
