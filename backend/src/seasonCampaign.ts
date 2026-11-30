@@ -6,7 +6,7 @@ import { getCustomSubSettings } from './customSubs';
 import { getSetting, setSetting } from './db';
 import { HttpError, type Env } from './env';
 import { getAutomations } from './growth';
-import { localDay } from './time';
+import { addDays, iso, localDay, localToUtc } from './time';
 import { LANGS, langOf } from './contentI18n';
 import { autoTranslate, pick3, type Texts3 } from './translate';
 
@@ -37,6 +37,11 @@ export type SeasonCampaign = {
   packageName: string;
   packageItems: string; // serviciile, despărțite prin virgulă
   packagePrice: number | null; // lei, cu bani (149.99); null = fără ofertă, clientul alege suma
+  // Voucherul pachetului: valabil `voucherDays` zile de la `voucherFrom` (ex. 60 de zile de la 1 ianuarie);
+  // programări cu pachetul doar de la `bookFrom` (ex. 4 ianuarie). Gol = ca un card cadou obișnuit, de la cumpărare.
+  voucherFrom: string;
+  voucherDays: number | null;
+  bookFrom: string;
   version: number; // crește la fiecare salvare cu alt conținut: pop-up-ul apare din nou pentru campania nouă
 };
 
@@ -63,6 +68,9 @@ export const DEFAULT_SEASON: SeasonCampaign = {
   packageName: 'Experiența TAF',
   packageItems: 'Tuns, Aranjarea bărbii, 2 spălări, Prosop cald, Masaj capilar',
   packagePrice: null,
+  voucherFrom: '',
+  voucherDays: null,
+  bookFrom: '',
   version: 1,
 };
 
@@ -105,6 +113,9 @@ export async function saveSeasonCampaign(env: Env, v: Partial<SeasonCampaign>): 
     packageName: v.packageName === undefined ? cur.packageName : String(v.packageName ?? '').trim().slice(0, 60),
     packageItems: v.packageItems === undefined ? cur.packageItems : String(v.packageItems ?? '').trim().slice(0, 200),
     packagePrice: v.packagePrice === undefined ? cur.packagePrice : priceOf(v.packagePrice),
+    voucherFrom: day(v.voucherFrom, cur.voucherFrom),
+    voucherDays: v.voucherDays === undefined ? cur.voucherDays : daysOf(v.voucherDays),
+    bookFrom: day(v.bookFrom, cur.bookFrom),
     version: cur.version,
   } as SeasonCampaign;
   if (next.packagePrice !== null) {
@@ -121,7 +132,10 @@ export async function saveSeasonCampaign(env: Env, v: Partial<SeasonCampaign>): 
   }
   // Altă temă, alt titlu sau altă perioadă = campanie nouă: clienții care au închis pop-up-ul îl văd din nou.
   if (next.theme !== cur.theme || next.title.ro !== cur.title.ro || next.startsAt !== cur.startsAt || (next.enabled && !cur.enabled)) next.version = cur.version + 1;
+  if (next.voucherDays && !next.voucherFrom) throw new HttpError(400, 'voucher_from_required');
   await setSetting(env, 'season_campaign', next);
+  // Regulile noi de valabilitate se aplică și voucherelor de pachet deja vândute (tot ce schimbi în panou se aplică peste tot).
+  if (next.voucherFrom !== cur.voucherFrom || next.voucherDays !== cur.voucherDays) await applyPackageValidity(env, next);
   return next;
 }
 
@@ -131,6 +145,27 @@ function amountOf(x: unknown, d: number | null): number | null {
   const n = Math.round(Number(x));
   if (!(n >= 10 && n <= 5000)) throw new HttpError(400, 'invalid_amount');
   return n;
+}
+
+function daysOf(x: unknown): number | null {
+  if (x === null || x === '' || x === 0) return null;
+  const n = Math.round(Number(x));
+  if (!(n >= 1 && n <= 730)) throw new HttpError(400, 'invalid_days');
+  return n;
+}
+
+/** Valabilitatea voucherului de pachet: de la `voucherFrom`, `voucherDays` zile (ultima zi inclusiv). null = regula obișnuită. */
+export function packageValidity(env: Env, s: Pick<SeasonCampaign, 'voucherFrom' | 'voucherDays'>) {
+  if (!s.voucherFrom || !s.voucherDays) return null;
+  const tz = env.TIMEZONE || 'Europe/Bucharest';
+  const last = addDays(s.voucherFrom, s.voucherDays - 1);
+  return { validFrom: s.voucherFrom, expiresAt: iso(new Date(localToUtc(tz, last, 1440).getTime() - 1000)) };
+}
+
+async function applyPackageValidity(env: Env, s: SeasonCampaign) {
+  const v = packageValidity(env, s);
+  if (!v) return;
+  await env.DB.prepare(`UPDATE gift_cards SET valid_from = ?, expires_at = ? WHERE package_name IS NOT NULL AND status = 'active'`).bind(v.validFrom, v.expiresAt).run();
 }
 
 function priceOf(x: unknown): number | null {

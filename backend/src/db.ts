@@ -101,6 +101,7 @@ export type ServiceRow = {
   sort: number;
   active: number;
   members_only?: number;
+  gift_package?: number;
   addon?: number;
 };
 export const service = (r: ServiceRow) => ({
@@ -117,6 +118,8 @@ export const service = (r: ServiceRow) => ({
   membersOnly: !!r.members_only,
   // „Extra fără timp” (ex. Spălat, Ceară pe față): se adaugă doar pe o programare, cu preț și fără minute în plus.
   addon: !!r.addon,
+  // Pachetul de sezon: doar pentru clienții cu voucherul pachetului (ex. Experiența TAF de Crăciun).
+  giftPackage: !!r.gift_package,
 });
 
 export type BarberRow = {

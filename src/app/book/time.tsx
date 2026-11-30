@@ -24,7 +24,17 @@ export default function ChooseTime() {
   // Linkul din mesajul „s-a eliberat un loc” deschide direct ziua din lista de așteptare.
   const params = useLocalSearchParams<{ day?: string }>();
   const service = serviceById(draft.serviceId);
-  const days = useMemo(() => Array.from({ length: daysAhead(business?.maxDaysAhead) }, (_, i) => addDays(startOfDay(new Date()), i)), [business?.maxDaysAhead]);
+  // Pachetul de sezon (ex. Experiența TAF): doar zilele voucherului (ex. 4 ianuarie – 1 martie), cel mult 60.
+  const win = service?.packageWindow;
+  const days = useMemo(() => {
+    if (win) {
+      const from = new Date(`${win.from}T12:00:00`);
+      const until = win.until ? new Date(`${win.until}T12:00:00`) : addDays(from, 59);
+      const n = Math.min(60, Math.max(1, Math.round((until.getTime() - from.getTime()) / 86_400_000) + 1));
+      return Array.from({ length: n }, (_, i) => addDays(startOfDay(from), i));
+    }
+    return Array.from({ length: daysAhead(business?.maxDaysAhead) }, (_, i) => addDays(startOfDay(new Date()), i));
+  }, [business?.maxDaysAhead, win?.from, win?.until]);
   const [day, setDay] = useState(() => (days.some((d) => dayKey(d) === params.day) ? params.day! : dayKey(days[0])));
   const [slots, setSlots] = useState<Slot[] | null>(null);
   const [selected, setSelected] = useState<Slot | null>(null);
@@ -60,7 +70,7 @@ export default function ChooseTime() {
   const groups = groupByPart(slots ?? []);
   // Ce se mai poate adăuga: serviciile frizerului ales (sau ale unui frizer din locație), fără cele „doar membri”.
   const here = barber ? [barber] : barbersAt(barbers, locationId, locations.length <= 1);
-  const addable = services.filter((x) => x.id !== service.id && !x.membersOnly && here.some((b) => doesService(b, x.id)));
+  const addable = services.filter((x) => x.id !== service.id && !x.membersOnly && !x.giftPackage && here.some((b) => doesService(b, x.id)));
   const toggleExtra = (id: string) =>
     setDraft({ extraServiceIds: extraIds.includes(id) ? extraIds.filter((x) => x !== id) : extraIds.length < 3 ? [...extraIds, id] : extraIds });
 

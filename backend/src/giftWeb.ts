@@ -35,6 +35,8 @@ async function offer(env: Env) {
     preset: s?.amount ?? null,
     pkg,
     validMonths: g.giftCard.validMonths,
+    // Regulile pachetului (ex. valabil 60 de zile de la 1 ianuarie, programări de pe 4 ianuarie).
+    rules: s && s.voucherFrom && s.voucherDays ? { from: s.voucherFrom, days: s.voucherDays, book: s.bookFrom } : null,
     kicker: s?.kicker.ro || 'CARD CADOU',
     title: s?.title.ro || `Fă cadou o vizită la ${biz.name}`,
     text: s?.text.ro || 'Un card cadou cu urarea ta, pentru orice serviciu din salon. Ajunge pe loc prin SMS.',
@@ -58,6 +60,8 @@ input,textarea{width:100%;background:#0b0b0b;border:1px solid #333;border-radius
 .pkg h2{margin:0;font-size:22px}.inc{list-style:none;padding:0;margin:10px 0;display:grid;gap:4px;font-size:15px}.inc li:before{content:"✓ ";color:${GOLD};font-weight:800}
 .prices{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:6px}.old{color:#8a8a90;text-decoration:line-through;font-size:20px;font-weight:700}.now{font-size:38px;font-weight:800;color:#fff}.now.x{font-size:22px;color:#8a8a90;text-decoration:line-through}
 .final{font-size:40px;font-weight:800;color:${GOLD}}.save{color:#8FC79A;font-weight:700;font-size:14px}`;
+/** Ziua în română: 2027-01-04 → 4 ianuarie 2027. */
+const roDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('ro-RO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** Preț în lei, cu virgulă la bani: 149,99 / 180. */
 const fmtLei = (n: number) => n.toLocaleString('ro-RO', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 
@@ -100,7 +104,7 @@ ${pk ? '' : `<b>Suma</b><div class="chips" id="am">${amounts}</div>`}
 <p class="chk" style="margin-top:14px"><input type="checkbox" id="t"><span>Am citit <a href="/legal/terms" target="_blank">Termenii</a> și <a href="/legal/privacy" target="_blank">Politica de confidențialitate</a>. Folosim datele doar pentru acest card cadou.</span></p>
 ${captcha ? '<div id="cf" style="margin:10px 0;min-height:65px"></div>' : ''}
 <button class="pay" id="go">${esc(o.cta)}</button>
-<p class="m" style="text-align:center;margin:10px 0 0">Valabil ${o.validMonths} luni, ${pk ? `pentru ${esc(pk.name)}` : 'pentru orice serviciu'} la ${esc(o.biz.name)}${o.biz.address ? `, ${esc(o.biz.address)}` : ''}.</p>
+<p class="m" style="text-align:center;margin:10px 0 0">${pk && o.rules ? `Valabil ${o.rules.days} de zile, de pe ${roDay(o.rules.from)}${o.rules.book && o.rules.book > o.rules.from ? `; programări de pe ${roDay(o.rules.book)}` : ''}` : `Valabil ${o.validMonths} luni`}, ${pk ? `pentru ${esc(pk.name)}` : 'pentru orice serviciu'} la ${esc(o.biz.name)}${o.biz.address ? `, ${esc(o.biz.address)}` : ''}.</p>
 <p id="err" class="e"></p></form></main>
 ${captcha ? `<script>let cfTok=null;window.cfGo=()=>turnstile.render('#cf',{sitekey:${JSON.stringify(captcha)},language:'ro',theme:'dark',callback:(x)=>{cfTok=x},'expired-callback':()=>{cfTok=null},'error-callback':()=>{cfTok=null}});</script><script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=cfGo&render=explicit" async defer></script>` : '<script>const cfTok=null;</script>'}
 <script>
@@ -198,7 +202,7 @@ giftWebPublic.post('/v1/gift-web', async (c) => {
   return c.json({ url });
 });
 
-type VoucherRow = { id: string; code: string; amount_bani: number; status: string; recipient_name: string; message: string; expires_at: string | null; web_buyer_name: string | null; package_name: string | null; package_items: string | null };
+type VoucherRow = { id: string; code: string; amount_bani: number; status: string; recipient_name: string; message: string; expires_at: string | null; valid_from: string | null; web_buyer_name: string | null; package_name: string | null; package_items: string | null };
 
 /** Voucherul de după plată: codul, suma, pentru cine, de la cine și urarea, gata de printat (sau salvat ca PDF) ori trimis. */
 giftWebPublic.get('/cadou/gata', async (c) => {
@@ -206,7 +210,7 @@ giftWebPublic.get('/cadou/gata', async (c) => {
   const k = c.req.query('k') ?? '';
   const biz = await getBusiness(c.env);
   const base = publicBase(c.env, c.req.url);
-  const g = id && k === (await voucherKey(c.env, id)) ? await c.env.DB.prepare('SELECT id, code, amount_bani, status, recipient_name, message, expires_at, web_buyer_name, package_name, package_items FROM gift_cards WHERE id = ?').bind(id).first<VoucherRow>() : null;
+  const g = id && k === (await voucherKey(c.env, id)) ? await c.env.DB.prepare('SELECT id, code, amount_bani, status, recipient_name, message, expires_at, valid_from, web_buyer_name, package_name, package_items FROM gift_cards WHERE id = ?').bind(id).first<VoucherRow>() : null;
   const top = `${head(`Card cadou · ${biz.name}`, 'Voucherul tău cadou', `${base}/campanii/craciun.jpg`, `${base}/cadou`)}<meta name="robots" content="noindex">`;
   if (!g) return c.html(`${top}</head><body><main style="padding-top:48px;text-align:center"><h1>Linkul nu e corect</h1><p class="m">Deschide linkul din e-mail sau sună-ne la salon${biz.phone ? `: <a href="tel:${esc(biz.phone)}">${esc(biz.phone)}</a>` : ''}.</p></main></body></html>`, 404);
   if (g.status === 'pending') {
@@ -231,7 +235,7 @@ ${g.package_name
     : `<div class="v"><div class="shop">${esc(biz.name)}</div><div class="m" style="letter-spacing:2px;font-weight:700;color:${GOLD};margin-top:6px">CARD CADOU</div>
 <div class="amt">${g.amount_bani / 100} lei</div>`}${g.recipient_name ? `<div>Pentru <b>${esc(g.recipient_name)}</b>${g.web_buyer_name ? `, de la <b>${esc(g.web_buyer_name.split(' ')[0] ?? '')}</b>` : ''}</div>` : ''}
 ${g.message ? `<div class="wish">„${esc(g.message)}”</div>` : ''}<div class="code">${esc(g.code)}</div>
-<div class="m" style="padding:0 14px">${g.package_name ? `Programează-te în aplicația ${esc(biz.name)} sau sună la salon și spune codul.` : 'Se folosește la orice serviciu: spui codul la salon sau îl scrii în aplicație.'}${until ? `<br>Valabil până pe ${esc(until)}.` : ''}</div>
+<div class="m" style="padding:0 14px">${g.package_name ? `Programează-te în aplicația ${esc(biz.name)} sau sună la salon și spune codul.` : 'Se folosește la orice serviciu: spui codul la salon sau îl scrii în aplicație.'}${until ? `<br>Valabil ${g.valid_from ? `de pe ${esc(roDay(g.valid_from))} ` : ''}până pe ${esc(until)}.` : ''}</div>
 ${biz.address || biz.phone ? `<div class="m" style="margin-top:8px">${esc(biz.address)}${biz.address && biz.phone ? ' · ' : ''}${esc(biz.phone)}</div>` : ''}</div>
 <div class="row np"><button class="p" onclick="print()">Printează / PDF</button><a class="s" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">Trimite pe WhatsApp</a></div>
 <p class="m np" style="text-align:center;margin-top:16px"><a href="${base}">Programează-te la ${esc(biz.name)}</a></p></main></body></html>`);
