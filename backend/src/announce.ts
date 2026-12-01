@@ -260,7 +260,12 @@ const firstName = (n: string | null | undefined) => (n ?? '').trim().split(/\s+/
 /** Clienții care încă trebuie să primească un val (cu e-mail, cont activ, fără valul trimis). */
 function pendingSql(s: AnnounceSettings, wave: AnyWave) {
   return `FROM clients c WHERE c.deleted_at IS NULL AND c.blocked_at IS NULL AND c.email IS NOT NULL AND c.email LIKE '%_@_%._%'
-    ${s.skipActive ? 'AND c.last_active_at IS NULL' : ''}
+    ${
+      s.skipActive
+        ? // Și dacă altă fișă cu același e-mail (de ex. contul adevărat al omului) e deja folosită în aplicație: e-mailul e al lui, nu-l mai anunțăm.
+          `AND NOT EXISTS (SELECT 1 FROM clients x WHERE lower(x.email) = lower(c.email) AND x.deleted_at IS NULL AND (x.last_active_at IS NOT NULL OR x.terms_accepted_at IS NOT NULL))`
+        : ''
+    }
     AND NOT EXISTS (SELECT 1 FROM message_log m WHERE m.campaign_id = '${wave}' AND m.recipient = lower(c.email) AND m.status = 'sent')
     AND (SELECT count(*) FROM message_log m WHERE m.campaign_id = '${wave}' AND m.recipient = lower(c.email) AND m.status = 'failed') < 2`;
 }
@@ -297,7 +302,13 @@ function dueWaves(s: AnnounceSettings, today: string): AnyWave[] {
 /** Trimite o bucată dintr-un val; întoarce câte au plecat și dacă valul s-a terminat. */
 async function sendWave(env: Env, s: AnnounceSettings, wave: AnyWave, n: number) {
   const rows = await env.DB.prepare(
-    `SELECT lower(c.email) AS email, max(c.name) AS name, max(c.phone) AS phone ${pendingSql(s, wave)} GROUP BY lower(c.email) ORDER BY max(coalesce(c.hist_last_visit, '')) DESC LIMIT ?`,
+    // Un singur e-mail pe adresă, iar numele și telefonul vin din ACEEAȘI fișă (cea cu vizite mai recente, apoi cu mai multe vizite),
+    // ca nimeni să nu vadă numele sau numărul altui client când mai multe fișe au același e-mail.
+    `SELECT email, name, phone FROM (
+       SELECT lower(c.email) AS email, c.name, c.phone, coalesce(c.hist_last_visit, '') AS lv,
+         row_number() OVER (PARTITION BY lower(c.email) ORDER BY coalesce(c.hist_last_visit, '') DESC, coalesce(c.hist_visits, 0) DESC, c.id) AS rn
+       ${pendingSql(s, wave)})
+     WHERE rn = 1 ORDER BY lv DESC LIMIT ?`,
   )
     .bind(n)
     .all<{ email: string; name: string; phone: string }>();

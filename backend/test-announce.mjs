@@ -23,6 +23,10 @@ ok(r.status === 200, `clients imported ${JSON.stringify(r.body)}`);
 
 r = await req('GET', '/admin/announce', null, at);
 ok(r.status === 200 && r.body.settings.enabled === false, 'off by default');
+ok(r.body.waves?.length === 5 && r.body.waves.every((w) => w.enabled && !w.doneAt && w.sent === 0), 'five scheduled reminders, on by default, nothing sent');
+const WAVE_IDS = r.body.waves.map((w) => w.id);
+// Pentru testele anunțului mare, mementourile se opresc (altfel cele ajunse la ziua lor ar pleca și ele).
+r = await req('PUT', '/admin/announce', { waves: Object.fromEntries(WAVE_IDS.map((id) => [id, false])) }, at);
 const pending0 = r.body.pending;
 ok(pending0 >= 6, `pending counts each e-mail once (${pending0})`);
 
@@ -62,8 +66,8 @@ r = await req('PUT', '/admin/announce', { enabled: true }, at);
 r = await req('POST', '/admin/announce/run', {}, at);
 ok(r.body.justSent === 0 && r.body.sent === pending0, 'running again sends nothing');
 // Mementourile programate (1 dec, 9 dec, 7 ian): pornite implicit, nu pleacă înainte de ziua lor.
-r = await req('GET', '/admin/announce', null, at);
-ok(r.body.waves?.length === 5 && r.body.waves.every((w) => w.enabled && !w.doneAt && w.sent === 0), 'five scheduled reminders, on, nothing sent');
+r = await req('PUT', '/admin/announce', { waves: Object.fromEntries(WAVE_IDS.map((id) => [id, true])) }, at);
+ok(r.body.waves.every((w) => w.enabled), 'reminders switched back on');
 const early = r.body.waves.filter((w) => w.day > r.body.localDay);
 r = await req('POST', '/admin/announce/run', {}, at);
 r = await req('GET', '/admin/announce', null, at);
