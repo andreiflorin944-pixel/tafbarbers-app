@@ -462,7 +462,8 @@ export async function pendingRequests(env: Env, barberId: string | null) {
 /** Întârzierile anunțate de clienți în ultimele 2 ore, la programări încă active (clopoțelul din panou). */
 export async function recentLate(env: Env, barberId: string | null) {
   const r = await env.DB.prepare(
-    `${BOOKING_SELECT} WHERE b.status = 'confirmed' AND b.late_at > ? ${barberId ? 'AND b.barber_id = ?' : ''} ORDER BY b.late_at DESC LIMIT 50`,
+    // „+b.status”: căutarea pornește din indexul pe late_at (doar câteva rânduri), nu din toate programările confirmate.
+    `${BOOKING_SELECT} WHERE +b.status = 'confirmed' AND b.late_at > ? ${barberId ? 'AND b.barber_id = ?' : ''} ORDER BY b.late_at DESC LIMIT 50`,
   )
     .bind(...(barberId ? [iso(new Date(Date.now() - 2 * 3_600_000)), barberId] : [iso(new Date(Date.now() - 2 * 3_600_000))]))
     .all<BookingRow>();
