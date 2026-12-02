@@ -488,6 +488,17 @@ button{font:inherit;color:inherit}a{color:inherit}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;min-height:60px;padding:8px 16px;background:var(--bg);background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 header .ttl{flex:1;font-size:17px;font-weight:700;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header .brand{flex:1;font-size:22px;font-weight:800;letter-spacing:.5px;white-space:nowrap}
+header .bw{position:relative;display:inline-block}
+.xhat{position:absolute;left:-12px;top:-13px;width:32px;height:26px;transform:rotate(-16deg);pointer-events:none}
+.xhat span{position:absolute;display:block}
+.xhat .h1{left:4px;top:3px;width:22px;height:17px;background:#C8102E;border-radius:17px 12px 0 0}
+.xhat .h2{left:19px;top:5px;width:11px;height:8px;background:#9E0B23;border-radius:4px;transform:rotate(40deg)}
+.xhat .h3{left:1px;top:17px;width:28px;height:8px;border-radius:4px;background:#fff}
+.xhat .h4{left:25px;top:10px;width:8px;height:8px;border-radius:4px;background:#fff}
+.snow{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+.snow i{position:absolute;top:-12px;border-radius:50%;background:#fff;animation:fall linear infinite}
+@keyframes fall{0%{transform:translate(0,0)}50%{transform:translate(18px,50vh)}100%{transform:translate(0,calc(100vh + 24px))}}
+@media (prefers-reduced-motion:reduce){.snow{display:none}}
 header .brand em{font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:700;color:var(--accent)}
 header .hlogo{height:36px;max-width:150px;object-fit:contain;display:block}
 header .hl{flex:1;display:flex}
@@ -628,7 +639,10 @@ function soft(k,p,d){return load(k,p).then(null,function(){return d})}
 function ic(k,cls){if(k==='back'||k==='chev'||k==='arrow')cls=(cls?cls+' ':'')+'dirx';return ICON[k]?'<svg'+(cls?' class="'+cls+'"':'')+' viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+ICON[k]+'"/></svg>':''}
 function fi(k){return'<svg viewBox="0 0 24 24" fill="currentColor"><path d="'+FILL[k]+'"/></svg>'}
 function svg(k){return W.showIcons?ic(k):''}
-function brand(){var logo=W.logoUrl||S.appLogo;if(logo)return'<span class="hl"><img class="hlogo" src="'+e(logo)+'" alt="'+e(S.biz.name)+'"></span>';var n=(S.look&&S.look.title)||S.biz.name||'';var i=n.lastIndexOf(' ');return'<span class="brand">'+(i>0?e(n.slice(0,i))+' <em>'+e(n.slice(i+1))+'</em>':e(n))+'</span>'}
+function decor(){return data.biz&&data.biz.decor||null}
+function hat(){var d=decor();return d&&d.hat?'<span class="xhat" aria-hidden="true"><span class="h1"></span><span class="h2"></span><span class="h3"></span><span class="h4"></span></span>':''}
+function snow(){var d=decor();if(!d||!d.snow)return'';var h='';for(var i=0;i<24;i++){var z=2+Math.random()*3,u=9+Math.random()*8;h+='<i style="left:'+(Math.random()*100).toFixed(1)+'%;width:'+z.toFixed(1)+'px;height:'+z.toFixed(1)+'px;opacity:'+(.3+Math.random()*.45).toFixed(2)+';animation-duration:'+u.toFixed(1)+'s;animation-delay:-'+(Math.random()*u).toFixed(1)+'s"></i>'}return'<div class="snow" aria-hidden="true">'+h+'</div>'}
+function brand(){var logo=W.logoUrl||S.appLogo;if(logo)return'<span class="hl"><span class="bw"><img class="hlogo" src="'+e(logo)+'" alt="'+e(S.biz.name)+'">'+hat()+'</span></span>';var n=(S.look&&S.look.title)||S.biz.name||'';var i=n.lastIndexOf(' ');return'<span class="brand"><span class="bw">'+(i>0?e(n.slice(0,i))+' <em>'+e(n.slice(i+1))+'</em>':e(n))+hat()+'</span></span>'}
 function header(title){var langs=W.languages.length>1?'<label class="langw">'+ic('globe')+'<select id="lang" aria-label="Language">'+W.languages.map(function(l){return'<option value="'+l+'"'+(l===lang?' selected':'')+'>'+l.toUpperCase()+'</option>'}).join('')+'</select></label>':'';
 if(TABS[view])return'<header>'+brand()+langs+'<button class="ib" data-go="account" aria-label="'+t('tabAccount')+'">'+ic('user')+'</button></header>';return'<header><button class="ib" id="back" aria-label="Back">'+ic('back')+'</button><span class="ttl">'+e(title)+'</span>'+(langs||'<span class="ib"></span>')+'</header>'}
 function money(v){return (v%1?v.toFixed(2):v)+' lei'}
@@ -652,8 +666,8 @@ var STYLES=['textured_crop','skin_fade','quiff'];
 var PERKS=[['gift','qRewards'],['card','qGift','/cadou'],['calnum','qSubs','/cont#subs'],['bag-handle','qShop','/cont#shop']];
 function buyUrl(u){var i=u.indexOf('#');return(i<0?u:u.slice(0,i))+'?lang='+lang+(i<0?'':u.slice(i))}
 function home(){return Promise.all([soft('services','/services',[]),soft('barbers','/barbers',[]),soft('promos','/promos',[]),api('GET','/next-free').then(null,function(){return null}),soft('biz','/business',null)]).then(function(r){var svcs=r[0]||[],team=r[1]||[],promos=r[2]||[],free=r[3],b=r[4]||{};data.free=free;
-var welcome=W.welcome[lang]||(S.look&&S.look.welcome&&S.look.welcome[lang])||t('sub');
-var h='<div><div class="hello">'+e(t('hello'))+'</div><div class="hello-sub">'+e(welcome)+'</div></div>';
+var welcome=(b.decor&&b.decor.message)||W.welcome[lang]||(S.look&&S.look.welcome&&S.look.welcome[lang])||t('sub');
+var h=snow()+'<div><div class="hello">'+e(t('hello'))+'</div><div class="hello-sub">'+e(welcome)+'</div></div>';
 if(W.sections.booking){var fs=free&&!free.membersOnly&&svcs.filter(function(s){return s.id===free.serviceId})[0],fb=fs&&team.filter(function(x){return x.id===free.barberId})[0];
 if(fs)h+='<div class="card"><div class="kicker">'+t('firstFree')+'</div><div class="free-time">'+time(free.start)+'</div><div class="free-date">'+dayLabel(dayOf(free.start))+'</div><div class="free-meta">'+e([fb&&fb.name,fs.name].filter(Boolean).join('  ·  '))+'</div><div class="free-meta">'+money(fs.price)+' · '+fs.durationMin+' '+t('min')+'</div><button class="btn sq" id="bookfree">'+e(t('bookAt',time(free.start)))+'</button><button class="link-u" data-go="book">'+t('otherTime')+'</button></div>';
 else h+='<button class="btn" data-go="book">'+t('bookCta')+'</button>'}

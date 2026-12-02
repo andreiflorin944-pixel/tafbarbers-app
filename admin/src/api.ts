@@ -227,6 +227,7 @@ const MESSAGES: Record<string, string> = {
   tiktok_not_configured: 'Lipsește aplicația TikTok pe server.',
   social_key_missing: 'Lipsește cheia de criptare pe server.',
   invalid_date: 'Alege data și ora.',
+  invalid_dates: 'Ziua de sfârșit e înaintea zilei de început.',
   empty_file: 'Fișierul e gol.',
   expo_not_connected: 'Conectează mai întâi Expo (pasul 1 de mai jos).',
   invalid_expo_token: 'Tokenul Expo nu pare corect. Copiază-l din nou, întreg.',

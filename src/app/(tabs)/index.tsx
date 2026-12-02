@@ -11,6 +11,7 @@ import { Backdrop } from '@/components/Backdrop';
 import { LangButton } from '@/components/LangButton';
 import { PayDueBanner } from '@/components/PayDue';
 import { SeasonPopup } from '@/components/SeasonPopup';
+import { SantaHat, Snowfall } from '@/components/HolidayDecor';
 import { RafflePopup } from '@/components/RafflePopup';
 import { LoyalPitch } from '@/components/CustomSubPitch';
 import { useCart } from '@/state/Cart';
@@ -52,6 +53,15 @@ export default function Home() {
   const look = business?.appearance;
   const logo = mediaUrl(look?.logoUrl);
   const welcome = look?.welcome?.[lang];
+  // Decorul de Crăciun (pornit din panou, între datele alese). Ninsoarea doar cât timp ecranul Acasă e deschis.
+  const decor = business?.decor;
+  const [focused, setFocused] = useState(true);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
   // Pozele de exemplu care nu s-au putut încărca (ex. încă negenerate): în locul lor, un chenar cu iconiță.
   const [brokenStyles, setBrokenStyles] = useState<string[]>([]);
   // Pe telefoanele înguste, etichetele din „Beneficiile tale” puțin mai mici, ca să nu fie tăiate.
@@ -157,15 +167,18 @@ export default function Home() {
       <Backdrop />
       <ScrollView contentContainerStyle={s.content}>
         <View style={s.topBar}>
-          {logo ? (
-            <Image source={{ uri: logo }} style={s.logo} resizeMode="contain" accessibilityLabel={look?.title} />
-          ) : look?.title && look.title !== 'TAF Barber’s' ? (
-            <Text style={s.brand}>{look.title}</Text>
-          ) : (
-            <Text style={s.brand}>
-              TAF <Text style={s.brandItalic}>Barber’s</Text>
-            </Text>
-          )}
+          <View>
+            {logo ? (
+              <Image source={{ uri: logo }} style={s.logo} resizeMode="contain" accessibilityLabel={look?.title} />
+            ) : look?.title && look.title !== 'TAF Barber’s' ? (
+              <Text style={s.brand}>{look.title}</Text>
+            ) : (
+              <Text style={s.brand}>
+                TAF <Text style={s.brandItalic}>Barber’s</Text>
+              </Text>
+            )}
+            {decor?.hat ? <SantaHat style={{ left: -12, top: -20 }} /> : null}
+          </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
             {staff ? (
               <Pressable onPress={() => router.push('/staff')} hitSlop={6} accessibilityLabel={t('home.teamAgenda')} style={s.iconBtn}>
@@ -190,7 +203,7 @@ export default function Home() {
             <Text style={s.hello}>{t('home.welcome')}</Text>
           )}
           {/* Fără cont: textul de bun venit din panou (dacă e scris), sub salut. */}
-          <Text style={s.helloSub}>{!user && welcome ? welcome : t('home.sub')}</Text>
+          <Text style={s.helloSub}>{decor?.message || (!user && welcome ? welcome : t('home.sub'))}</Text>
         </View>
 
         {/* Salonul a cerut plata în aplicație: „Ai de plătit X lei · Plătește acum”. */}
@@ -360,6 +373,9 @@ export default function Home() {
           </>
         ) : null}
       </ScrollView>
+
+      {/* Ninsoarea de Crăciun, peste conținut; nu se poate apăsa pe ea. */}
+      {decor?.snow && focused ? <Snowfall /> : null}
 
       {/* Campania de sezon ca pop-up la intrare, o dată pe campanie (bifat în panou). */}
       <SeasonPopup promo={season} onOpen={openPromo} />
