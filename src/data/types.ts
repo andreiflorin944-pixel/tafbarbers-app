@@ -242,6 +242,8 @@ export type Business = {
   googleReviewUrl?: string | null;
   /** Statisticile anonime din aplicație sunt pornite în panou (aplicația îl întreabă pe client dacă e de acord). */
   analytics?: boolean;
+  /** Decorul de Crăciun din panou (Aspect aplicație), doar în perioada aleasă; null = fără decor. */
+  decor?: { hat: boolean; snow: boolean; message: string | null } | null;
 };
 
 export type SocialLinks = { facebook: string | null; instagram: string | null; tiktok: string | null };

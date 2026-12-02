@@ -69,6 +69,7 @@ import {
   RENEWAL_JOIN,
 } from '../subscriptions';
 import { getSeasonCampaign, saveSeasonCampaign, type SeasonCampaign } from '../seasonCampaign';
+import { getHolidayDecor, saveHolidayDecor, type HolidayDecor } from '../holidayDecor';
 import { cancelDraw, drawWinner, raffleRules, raffleWeek, saveRaffleSettings, type RaffleSettings } from '../raffle';
 import { customRefundBani, usedByService, ensureCustomPlan, getCustomSubSettings, quoteCustom, saveCustomSubSettings, type CustomSubSettings } from '../customSubs';
 import { setRenewal, stopPlanRenewals, stopRecurringFor } from '../recurring';
@@ -553,6 +554,8 @@ adminRoutes.post('/translations/run', ownerOnly, async (c) => {
 
 adminRoutes.get('/appearance', async (c) => c.json(await getAppearance(c.env)));
 adminRoutes.put('/appearance', ownerOnly, async (c) => c.json(await saveAppearance(c.env, await c.req.json())));
+adminRoutes.get('/holiday-decor', async (c) => c.json(await getHolidayDecor(c.env)));
+adminRoutes.put('/holiday-decor', ownerOnly, async (c) => c.json(await saveHolidayDecor(c.env, await c.req.json<Partial<HolidayDecor>>())));
 
 /** Urcă o poză (corpul cererii = fișierul). Întoarce adresa ei, de pus la logo, serviciu sau frizer. */
 adminRoutes.post('/media', ownerOnly, async (c) => {

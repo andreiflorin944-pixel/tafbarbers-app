@@ -23,6 +23,7 @@ import { checkSignature, recordConsent, signatureFrom } from '../consents';
 import { localize } from '../contentI18n';
 import { activeLocationId, activeLocations } from '../locations';
 import { getAppearance } from '../appearance';
+import { publicHolidayDecor } from '../holidayDecor';
 import { product, type ProductRow } from '../shop';
 import { parseBirthDate } from '../identity';
 import { applyReferral, type ReferralResult } from '../referrals';
@@ -91,7 +92,8 @@ publicRoutes.get('/business', async (c) => {
   // Textele despre salon în limba aplicației (`?lang=en`), unde au fost traduse.
   const [texts] = await localize(c.env, c.req.query('lang'), [biz], ['tagline', 'description', 'cancellationPolicy']);
   const socialPromo = await publicSocialPromo(c.env, biz);
-  return c.json({ ...texts, hours, socialPromo, appearance, onlinePayments: onlinePaymentsOn(c.env), otpSms: auto.otpSms, social: socialConfig(c.env), advisor, styleV: styleVersion(stylePhotos), captchaSiteKey: captchaKey, googleReviewUrl: auto.links?.googleReviewUrl || null, analytics });
+  const decor = await publicHolidayDecor(c.env, c.req.query('lang'));
+  return c.json({ ...texts, hours, socialPromo, decor, appearance, onlinePayments: onlinePaymentsOn(c.env), otpSms: auto.otpSms, social: socialConfig(c.env), advisor, styleV: styleVersion(stylePhotos), captchaSiteKey: captchaKey, googleReviewUrl: auto.links?.googleReviewUrl || null, analytics });
 });
 
 // Stripe ne anunță aici plățile. Semnătura se verifică pe corpul exact, cu secretul webhook-ului.

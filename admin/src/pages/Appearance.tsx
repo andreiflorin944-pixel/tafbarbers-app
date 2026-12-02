@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Appearance } from '../api';
 import { Field, ImagePicker, Loading, useAction, useLoad } from '../ui';
+import { HolidayDecorCard } from './HolidayDecor';
 
 // Culori sugerate; se poate alege orice altă culoare.
 const PRESETS = ['#F9A11B', '#E8C547', '#D64545', '#2E86DE', '#1ABC9C', '#27AE60', '#9B59B6', '#FFFFFF'];
@@ -188,6 +189,7 @@ export function AppearancePage() {
           </div>
         </div>
       </div>
+      <HolidayDecorCard />
     </>
   );
 }
