@@ -596,6 +596,8 @@ export async function createGiftCard(env: Env, buyerId: string | null, b: { amou
   // Cod de reducere (Marketing → Coduri reducere card cadou): cardul are valoarea întreagă, cumpărătorul plătește mai puțin.
   // Pachetul de sezon (ex. Experiența TAF, valoare 180 lei, la ofertă 149,99): cardul valorează 180, se plătește prețul ofertei.
   const base = await giftBase(env, amount);
+  // Pachetul se programează din contul celui care îl primește, găsit după telefon: fără număr, n-ar avea cu ce să intre.
+  if (base.pkg && !b.recipientPhone) throw new HttpError(400, 'recipient_phone_required');
   const promo = b.promoCode ? await quotePromo(env, b.promoCode, amount, base.priceBani) : null;
   const priceBani = promo ? promo.priceBani : base.priceBani !== amount * 100 ? base.priceBani : null;
   const id = 'gc_' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);

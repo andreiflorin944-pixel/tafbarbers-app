@@ -54,8 +54,9 @@ await req('POST', '/admin/gift-promos', { kind: 'fixed', value: 20, code: pcode,
 r = await req('POST', '/gift-promo/quote', { code: pcode, amount: 180 }, null, ip); ok(r.body.price === 129.99 && r.body.discount === 20, `quote with code: ${r.body.price}`);
 r = await req('POST', '/admin/gift-promos/quote', { code: pcode, amount: 180 }, at); ok(r.body.price === 129.99, 'salon quote: 129,99');
 
-const good = { amount: 180, recipientName: 'Andrei', message: 'Crăciun fericit!', buyerName: 'Ioana Pop', buyerPhone: '0744123456', buyerEmail: 'ioana@test.ro', terms: true };
+const good = { amount: 180, recipientName: 'Andrei', recipientPhone: '0745 222 333', message: 'Crăciun fericit!', buyerName: 'Ioana Pop', buyerPhone: '0744123456', buyerEmail: 'ioana@test.ro', terms: true };
 r = await req('POST', '/gift-web', { ...good, amount: 100 }, null, ip); ok(r.status === 400, 'other amounts refused in package mode');
+r = await req('POST', '/gift-web', { ...good, recipientPhone: '' }, null, ip); ok(r.status === 400 && r.body.error === 'recipient_phone_required', 'package without recipient phone refused');
 r = await req('POST', '/gift-web', good, null, ip);
 let s = calls.filter((c) => c.path === '/v1/checkout/sessions').at(-1);
 ok(r.status === 200 && s.form['line_items[0][price_data][unit_amount]'] === '14999', `no code: Stripe charges 149,99 (${s.form['line_items[0][price_data][unit_amount]']})`);
@@ -82,7 +83,8 @@ x = await req('POST', '/auth/verify', { phone, code: x.body?.devCode, name: 'Cli
 const tok = x.body.token;
 r = await req('GET', '/me/gift-cards?lang=ro', null, tok);
 ok(r.body.season?.packagePrice === 149.99 && r.body.season.amount === 180 && r.body.season.packageName === 'Experiența TAF', 'app gets the package and prices');
-r = await req('POST', '/me/gift-cards', { amount: 180, recipientName: 'Mihai' }, tok);
+r = await req('POST', '/me/gift-cards', { amount: 180, recipientName: 'Mihai' }, tok); ok(r.status === 400 && r.body.error === 'recipient_phone_required', 'app: package without phone refused');
+r = await req('POST', '/me/gift-cards', { amount: 180, recipientName: 'Mihai', recipientPhone: '0745 333 444' }, tok);
 const aid = r.body.id;
 r = await req('POST', `/me/gift-cards/${aid}/pay`, null, tok);
 s = calls.filter((c) => c.path === '/v1/checkout/sessions').at(-1);
