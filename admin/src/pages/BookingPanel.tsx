@@ -632,7 +632,7 @@ export function BookingPanel({
                       </div>
                     )
                   ) : (
-                    <Field label="Ora (poate fi și în afara programului)">
+                    <Field label="Ora (poate fi și în afara programului sau peste altă programare)">
                       <input type="time" step={300} value={forceTime} onChange={(e) => setForceTime(e.target.value)} style={{ width: 140 }} />
                     </Field>
                   )}

@@ -1191,6 +1191,7 @@ adminRoutes.post('/bookings', async (c) => {
     note: b.note,
     source: 'admin',
     skipAvailabilityCheck: !!b.force && !!barberId,
+    allowOverlap: !!b.force,
     notify: b.notify !== false,
     adminId: c.get('admin').adminId,
     defer: (p) => c.executionCtx.waitUntil(p),

@@ -96,7 +96,7 @@ async function editable(env: Env, id: string, who: Who) {
 /**
  * Adaugă un serviciu la o programare: se prelungește cu durata lui și prețul crește cu prețul lui (la frizerul programării).
  * Timpul în plus trebuie să fie liber (după programare, în programul frizerului). Din panou, `force` îl pune oricum,
- * doar să nu se suprapună cu altă programare.
+ * chiar și peste programarea următoare (echipa știe ce face).
  */
 export async function addExtra(env: Env, id: string, serviceIdRaw: unknown, who: Who, opts: { force?: boolean; defer?: (p: Promise<unknown>) => void } = {}) {
   const serviceId = String(serviceIdRaw ?? '').trim();
@@ -126,9 +126,9 @@ export async function addExtra(env: Env, id: string, serviceIdRaw: unknown, who:
   const r = await env.DB.prepare(
     `UPDATE bookings SET ends_at = ?, price_bani = price_bani + ?
      WHERE id = ? AND status IN ${HOLDS_SLOT} AND online_paid_bani IS NULL AND ends_at = ?
-       AND NOT EXISTS (SELECT 1 FROM bookings o WHERE o.id != ? AND o.barber_id = ? AND o.status IN ${HOLDS_SLOT} AND o.starts_at < ? AND o.ends_at > ?)`,
+       AND (? OR NOT EXISTS (SELECT 1 FROM bookings o WHERE o.id != ? AND o.barber_id = ? AND o.status IN ${HOLDS_SLOT} AND o.starts_at < ? AND o.ends_at > ?))`,
   )
-    .bind(iso(end), q.priceBani, id, b.end, id, b.barberId, iso(end), b.end)
+    .bind(iso(end), q.priceBani, id, b.end, isAdmin && opts.force ? 1 : 0, id, b.barberId, iso(end), b.end)
     .run();
   if (!r.meta.changes) throw new HttpError(409, 'no_time_for_extra');
   await insertExtras(env, id, [q]);

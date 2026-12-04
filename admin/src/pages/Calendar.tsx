@@ -541,7 +541,7 @@ export function CalendarPage({ me }: { me: Me }) {
             <b>
               {hm(drag.min)} – {hm(drag.min + drag.len)}
             </b>
-            <span>{drag.clash ? 'Ocupat: se suprapune cu altă programare' : drag.b.clientName || drag.b.clientPhone}</span>
+            <span>{drag.clash ? 'Atenție: se suprapune cu altă programare' : drag.b.clientName || drag.b.clientPhone}</span>
           </div>
         ) : null}
       </div>
@@ -932,26 +932,30 @@ function MoveConfirm({ ask, barbers, onClose, onDone }: { ask: Drag; barbers: Ba
         </div>
       </div>
       {otherBarber && newLen !== oldLen && !cannot ? <p className="muted small">La {to?.name} serviciul durează {newLen} min, așa că programarea se termină la {hm(ask.min + newLen)}.</p> : null}
-      {ask.clash ? <p className="err">Acolo e deja altă programare, așa că mutarea nu se poate salva. Alege alt loc.</p> : null}
+      {ask.clash ? (
+        <p className="move-warn">
+          Atenție: acolo e deja altă programare, așa că cele două se vor suprapune. Dacă știi ce faci, apasă „Da, mută peste”. Clienții nu pot face asta din aplicație sau de pe site.
+        </p>
+      ) : null}
       {cannot ? <p className="err">{to?.name} nu face „{b.serviceName}”. Mut-o la alt frizer sau schimbă serviciul din panoul programării.</p> : null}
       <label className="check small" style={{ margin: '10px 0' }}>
         <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Trimite clientului mesaj cu noua oră
       </label>
       {busyErr ? (
         <div className="err">
-          Ora nouă nu e liberă: e în afara programului, într-o pauză sau prea aproape de altă programare. Poți s-o pui totuși acolo cu „Mută oricum” (doar dacă nu se suprapune cu altă programare).
+          Ora nouă nu e liberă: e în afara programului, într-o pauză sau peste altă programare. Poți s-o pui totuși acolo cu „Mută oricum”.
         </div>
       ) : error ? (
         <div className="err">{error}</div>
       ) : null}
       <div className="row" style={{ marginTop: 12, gap: 8 }}>
         {busyErr ? (
-          <button disabled={busy || cannot || !!ask.clash} onClick={() => (setError(null), save(true))}>
+          <button disabled={busy || cannot} onClick={() => (setError(null), save(true))}>
             Mută oricum
           </button>
         ) : (
-          <button disabled={busy || cannot || !!ask.clash} onClick={() => save(false)}>
-            {busy ? 'Se mută…' : 'Da, mută'}
+          <button disabled={busy || cannot} onClick={() => save(!!ask.clash)}>
+            {busy ? 'Se mută…' : ask.clash ? 'Da, mută peste' : 'Da, mută'}
           </button>
         )}
         <button className="ghost" onClick={onClose}>
@@ -1338,7 +1342,7 @@ function NewBooking({
             )}
           </div>
         ) : (
-          <Field label="Ora (poate fi și în afara programului)">
+          <Field label="Ora (poate fi și în afara programului sau peste altă programare)">
             <input type="time" step={300} value={forceTime} onChange={(e) => setForceTime(e.target.value)} style={{ width: 140 }} />
           </Field>
         )}
