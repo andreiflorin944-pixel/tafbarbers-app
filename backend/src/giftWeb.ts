@@ -7,7 +7,8 @@ import { normalizePhone, optionalSession } from './auth';
 import { requireCaptcha, captchaSiteKey } from './captcha';
 import { getBusiness } from './db';
 import { HttpError, onlinePaymentsOn, type AppEnv, type Env } from './env';
-import { createGiftCard, getAutomations, voucherKey, voucherUrl } from './growth';
+import { createGiftCard, getAutomations, giftPdfUrl, voucherKey, voucherUrl } from './growth';
+import { giftCardPdf } from './giftPdf';
 import { createCheckout, publicBase } from './payments';
 import { ipHash } from './qr';
 import { activeSeason, getSeasonCampaign } from './seasonCampaign';
@@ -91,7 +92,7 @@ giftWebPublic.get('/cadou', async (c) => {
   return c.html(`${top}
 <div class="k">${esc(o.kicker)}</div><h1>${esc(o.title)}</h1><p>${esc(o.text)}</p>
 ${cancelled ? '<p class="e">Plata a fost anulată și nu s-a luat niciun ban. Poți încerca din nou.</p>' : ''}
-${choose}<div class="card"><ol class="steps"><li><span class="n">1</span><span>${pk ? 'Scrii cui îi faci cadou.' : 'Alegi suma și scrii cui îi faci cadou.'}</span></li><li><span class="n">2</span><span>Plătești cu cardul, în siguranță, prin Stripe.</span></li><li><span class="n">3</span><span>Primești pe loc voucherul cu codul, de printat sau de trimis. Dacă scrii telefonul celui care îl primește, îi trimitem codul și prin SMS.</span></li></ol></div>
+${choose}<div class="card"><ol class="steps"><li><span class="n">1</span><span>${pk ? 'Scrii cui îi faci cadou.' : 'Alegi suma și scrii cui îi faci cadou.'}</span></li><li><span class="n">2</span><span>Plătești cu cardul, în siguranță, prin Stripe.</span></li><li><span class="n">3</span><span>${pk ? 'Primești cadoul pe e-mail, în PDF, gata de printat și pus sub brad. El nu primește niciun mesaj de la noi, ca să rămână surpriză: îl găsește în aplicație când intră cu numărul lui.' : 'Primești pe loc voucherul cu codul, de printat sau de trimis. Dacă scrii telefonul celui care îl primește, îi trimitem codul și prin SMS.'}</span></li></ol></div>
 <form id="f" class="card" novalidate>
 ${pk ? '' : `<b>Suma</b><div class="chips" id="am">${amounts}</div>`}
 <label${pk ? ' style="margin-top:0"' : ''}>Pentru cine este (numele)<input id="rn" maxlength="80" placeholder="ex. Andrei" required></label>
@@ -100,7 +101,7 @@ ${pk ? '' : `<b>Suma</b><div class="chips" id="am">${amounts}</div>`}
 <hr style="border:0;border-top:1px solid #2a2a2a;margin:18px 0 6px">
 <label>Numele tău<input id="bn" maxlength="80" autocomplete="name" required></label>
 <label>Telefonul tău<input id="bp" type="tel" placeholder="07xx xxx xxx" autocomplete="tel" required></label>
-<label>E-mailul tău (opțional, primești voucherul și pe e-mail)<input id="be" type="email" placeholder="nume@exemplu.ro" autocomplete="email"></label>
+<label>${pk ? 'E-mailul tău (aici primești cadoul în PDF, gata de printat)' : 'E-mailul tău (opțional, primești voucherul și pe e-mail)'}<input id="be" type="email" placeholder="nume@exemplu.ro" autocomplete="email"${pk ? ' required' : ''}></label>
 <label>Ai un cod de reducere?</label><div style="display:flex;gap:8px;margin-top:5px"><input id="pc" maxlength="30" placeholder="ex. CRACIUN-AB3CD" autocomplete="off" style="margin:0;text-transform:uppercase"><button type="button" id="pcb" style="flex:none;background:#1c1c1c;color:#eee;border:1px solid #333;border-radius:12px;padding:0 16px;font-weight:700;cursor:pointer">Aplică</button></div><p id="pcm" class="m" style="margin:6px 0 0"></p>
 <p class="chk" style="margin-top:14px"><input type="checkbox" id="t"><span>Am citit <a href="/legal/terms" target="_blank">Termenii</a> și <a href="/legal/privacy" target="_blank">Politica de confidențialitate</a>. Folosim datele doar pentru acest card cadou.</span></p>
 ${captcha ? '<div id="cf" style="margin:10px 0;min-height:65px"></div>' : ''}
@@ -115,7 +116,7 @@ let tok=null;try{tok=localStorage.getItem('taf-token')}catch(_){}
 if(tok)fetch('/v1/me',{headers:{authorization:'Bearer '+tok}}).then(r=>r.ok?r.json():null).then(m=>{if(!m)return;if(!$('bn').value)$('bn').value=m.name||'';if(!$('bp').value)$('bp').value=m.phone||'';if(!$('be').value)$('be').value=m.email||''}).catch(()=>{});
 let amount=${pk ? pk.value : (o.preset ?? 'null')};const PK=${pk ? JSON.stringify({ value: pk.value, price: pk.price }) : 'null'};
 const fmt=(n)=>Number(n).toLocaleString('ro-RO',{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2});
-const E={invalid_amount:'Alege o sumă.',recipient_required:'Scrie pentru cine este cardul.',name_required:'Scrie numele tău.',invalid_phone:'Numărul de telefon nu pare corect.',recipient_phone_required:'Scrie telefonul celui care primește cadoul: cu el intră în aplicație și se programează.',invalid_email:'E-mailul nu pare corect.',terms_required:'Bifează că ai citit Termenii.',captcha_required:'Confirmă că nu ești robot.',captcha_failed:'Confirmă din nou că nu ești robot.',too_many_requests:'Prea multe încercări. Mai încearcă peste câteva minute.',gift_cards_off:'Momentan cardurile cadou nu se vând online.',payments_off:'Momentan plata cu cardul nu e disponibilă.',promo_invalid:'Codul de reducere nu mai e valabil.',promo_expired:'Codul de reducere a expirat.',promo_used_up:'Codul de reducere a fost deja folosit.'};
+const E={invalid_amount:'Alege o sumă.',recipient_required:'Scrie pentru cine este cardul.',name_required:'Scrie numele tău.',invalid_phone:'Numărul de telefon nu pare corect.',recipient_phone_required:'Scrie telefonul celui care primește cadoul: cu el intră în aplicație și se programează.',invalid_email:'E-mailul nu pare corect.',email_required:'Scrie e-mailul tău: pe el primești cadoul în PDF.',terms_required:'Bifează că ai citit Termenii.',captcha_required:'Confirmă că nu ești robot.',captcha_failed:'Confirmă din nou că nu ești robot.',too_many_requests:'Prea multe încercări. Mai încearcă peste câteva minute.',gift_cards_off:'Momentan cardurile cadou nu se vând online.',payments_off:'Momentan plata cu cardul nu e disponibilă.',promo_invalid:'Codul de reducere nu mai e valabil.',promo_expired:'Codul de reducere a expirat.',promo_used_up:'Codul de reducere a fost deja folosit.'};
 const P={promo_invalid:'Codul nu există sau nu mai e activ.',promo_expired:'Codul a expirat.',promo_used_up:'Codul a fost deja folosit.',too_many_requests:'Prea multe încercări. Mai încearcă peste câteva minute.'};
 let promo=null;
 const label=()=>{$('go').textContent=!amount?'Alege suma':promo?${JSON.stringify(o.cta)}+' · '+fmt(promo.price)+' lei':${JSON.stringify(o.cta)}+' · '+fmt(PK?PK.price:amount)+' lei';
@@ -169,6 +170,8 @@ giftWebPublic.post('/v1/gift-web', async (c) => {
   const recipientPhone = str(b.recipientPhone, 30) ? normalizePhone(str(b.recipientPhone, 30)) : null;
   const buyerEmail = str(b.buyerEmail, 120).toLowerCase() || null;
   if (buyerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) throw new HttpError(400, 'invalid_email');
+  // Pachetul (ex. Experiența TAF): cadoul în PDF ajunge doar pe e-mailul cumpărătorului, deci e-mailul e obligatoriu.
+  if (o.pkg && !buyerEmail) throw new HttpError(400, 'email_required');
   if (b.terms !== true) throw new HttpError(400, 'terms_required');
   await requireCaptcha(c, b.captcha);
   // De pe același IP: cel mult 8 încercări pe oră (un card neplătit rămâne „de plătit” și nu costă nimic, dar nu umplem lista).
@@ -238,6 +241,7 @@ ${g.package_name
 ${g.message ? `<div class="wish">„${esc(g.message)}”</div>` : ''}<div class="code">${esc(g.code)}</div>
 <div class="m" style="padding:0 14px">${g.package_name ? `Programează-te în aplicația ${esc(biz.name)} sau sună la salon și spune codul.` : 'Se folosește la orice serviciu: spui codul la salon sau îl scrii în aplicație.'}${until ? `<br>Valabil ${g.valid_from ? `de pe ${esc(roDay(g.valid_from))} ` : ''}până pe ${esc(until)}.` : ''}</div>
 ${biz.address || biz.phone ? `<div class="m" style="margin-top:8px">${esc(biz.address)}${biz.address && biz.phone ? ' · ' : ''}${esc(biz.phone)}</div>` : ''}</div>
+${g.package_name && g.status !== 'pending' ? `<div class="np" style="margin:18px 0"><h2 style="font-size:20px;margin:0 0 6px">Cadoul de pus sub brad</h2><p class="m" style="margin:0 0 10px">Fața și spatele, gata de printat (A6). L-ai primit și pe e-mail. ${esc(g.recipient_name || 'El')} nu primește niciun mesaj de la noi, ca să rămână surpriză.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><img src="/cadou-pdf/fata.jpg" alt="Fața cadoului" style="width:100%;border-radius:10px"><img src="/cadou-pdf/spate.jpg" alt="Spatele cadoului" style="width:100%;border-radius:10px"></div><a class="btn-pdf" href="${esc(await giftPdfUrl(c.env, base, g.id))}" style="display:block;text-align:center;text-decoration:none;background:${GOLD};color:#000;font-weight:800;border-radius:14px;padding:15px;margin-top:12px">Descarcă cadoul (PDF)</a></div>` : ''}
 <div class="row np"><button class="p" onclick="print()">Printează / PDF</button><a class="s" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">Trimite pe WhatsApp</a></div>
 <p class="m np" style="text-align:center;margin-top:16px"><a href="${base}">Programează-te la ${esc(biz.name)}</a></p></main></body></html>`);
 });
@@ -286,4 +290,21 @@ ${items.length ? `<div class="pkg" style="margin-top:20px"><h2 style="font-size:
 <a class="btn" href="${esc(STORE_LINKS.appStore)}">iPhone · App Store</a><a class="btn" href="${esc(STORE_LINKS.play)}">Android · Google Play</a></div>
 <p class="m" style="text-align:center">Preferi să suni? ${biz.phone ? `<a href="tel:${esc(biz.phone)}">${esc(biz.phone)}</a>. ` : ''}Te găsim după numărul tău de telefon.</p>
 ${biz.address ? `<p class="m" style="text-align:center">${esc(biz.address)}</p>` : ''}</main></body></html>`);
+});
+
+/** Cadoul (pachetul de sezon) în PDF, față și spate, de printat: linkul din e-mailul cumpărătorului și de pe pagina voucherului. */
+giftWebPublic.get('/cadou/pdf', async (c) => {
+  const id = (c.req.query('id') ?? '').slice(0, 40);
+  const k = c.req.query('k') ?? '';
+  const g = id && k === (await voucherKey(c.env, id)) ? await c.env.DB.prepare(`SELECT package_name, status FROM gift_cards WHERE id = ?`).bind(id).first<{ package_name: string | null; status: string }>() : null;
+  if (!g || !g.package_name || g.status === 'pending' || g.status === 'cancelled') return c.text('Linkul nu e corect.', 404);
+  const pdf = await giftCardPdf(c.env, publicBase(c.env, c.req.url));
+  const name = `Cadou ${g.package_name}.pdf`;
+  return new Response(pdf, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="cadou.pdf"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'Cache-Control': 'private, max-age=3600',
+    },
+  });
 });

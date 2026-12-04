@@ -237,7 +237,7 @@ export async function brandEmail(env: Env, recipient: string, x: EmailContent): 
 }
 
 /** Trimite un e-mail cu aspectul TAF Barbers (ofertele au și antetul de dezabonare dintr-un clic, cerut de Gmail și Yahoo). */
-export async function sendBrandEmail(env: Env, log: Parameters<typeof sendEmail>[1], subject: string, x: EmailContent): Promise<boolean> {
+export async function sendBrandEmail(env: Env, log: Parameters<typeof sendEmail>[1], subject: string, x: EmailContent, attachments?: Array<{ filename: string; path: string }>): Promise<boolean> {
   const { html, unsubscribe } = await brandEmail(env, log.recipient, x);
-  return sendEmail(env, log, subject, html, unsubscribe ? { unsubscribeUrl: unsubscribe } : undefined);
+  return sendEmail(env, log, subject, html, unsubscribe || attachments ? { ...(unsubscribe && { unsubscribeUrl: unsubscribe }), ...(attachments && { attachments }) } : undefined);
 }

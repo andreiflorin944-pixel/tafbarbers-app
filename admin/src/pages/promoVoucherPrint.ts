@@ -4,13 +4,12 @@ import QRCode from 'qrcode';
 // Fiecare cod din serie are voucherul lui, cu codul QR care deschide pagina de cadou cu codul deja completat.
 // 4 vouchere pe o foaie A4 (fiecare cât o carte poștală, A6), cu linii de tăiat.
 
-export type VoucherModel = 1 | 2 | 3 | 4 | 5;
+export type VoucherModel = 1 | 2 | 3 | 4;
 export const VOUCHER_MODELS: Array<{ id: VoucherModel; name: string; hint: string }> = [
   { id: 1, name: 'Negru cu auriu', hint: 'elegant, ca aplicația' },
   { id: 2, name: 'Roșu de Crăciun', hint: 'festiv, cu fulgi' },
   { id: 3, name: 'Crem, minimal', hint: 'luminos, se printează ușor' },
-  { id: 4, name: 'Cadou sub brad, cu mesaj', hint: 'față de cadou cu un mesaj de la ea, fără preț; pe spate codul QR. Se printează față-verso' },
-  { id: 5, name: 'Cadou sub brad, de scris de mână', hint: 'față de cadou cu rânduri „Pentru / De la / Mesajul meu”; pe spate codul QR. Se printează față-verso' },
+  { id: 4, name: 'Verde, față-verso', hint: 'față: pachetul cu prețul redus (ex. 180 → 129,99 lei); spate: codul QR spre cumpărare, cu reducerea aplicată. Se printează față-verso' },
 ];
 
 export type VoucherInfo = {
@@ -103,6 +102,8 @@ background:radial-gradient(ellipse at 50% 30%,#1d4a37 0%,#0f2c20 55%,#081a12 100
 .g.back .logo{font-family:Georgia,serif;font-style:italic;font-size:19pt;color:#f6e3a6}
 .g.back .k{font-size:8pt;letter-spacing:1.6mm;color:#e8cd85;font-weight:700;margin-top:1mm}
 .g.back .pk{font-family:Georgia,serif;font-size:19pt;font-weight:700;margin-top:6mm;color:#fff}
+.g .pn2{font-family:Georgia,serif;font-weight:700;font-size:25pt;color:#fff;line-height:1.15;margin:2mm 0 2.5mm}.tipo .pn2{font-size:28pt}.g .old{font-family:Georgia,serif;font-size:15pt;text-decoration:line-through;color:#e8cd85;opacity:.8;margin-top:5mm}.g .now{font-weight:800;font-size:34pt;color:#fff;line-height:1.05;margin-top:.5mm}.g .cu{font-family:Georgia,serif;font-style:italic;color:#e8cd85;font-size:11pt;margin-top:1mm}
+.g.back .how{font-size:8pt;line-height:1.4;margin-top:1.5mm;max-width:72mm;color:#f7ecd2;opacity:.9}.g.back .cd{margin-top:3mm;font-family:ui-monospace,Menlo,monospace;font-weight:800;font-size:10pt;letter-spacing:.4mm;padding:1mm 3mm;border:0.35mm dashed #d4af5a;border-radius:2mm;color:#f6e3a6}
 .g.back .sub{font-family:"Great Vibes",Georgia,serif;font-style:italic;font-size:17pt;color:#f6e3a6;margin-top:1.5mm}
 .g.back .qr{margin-top:8mm;background:#fff;border-radius:3mm;padding:2mm;border:0.6mm solid #d4af5a}
 .g.back .qr img{width:38mm;height:38mm;display:block}
@@ -118,7 +119,7 @@ background:radial-gradient(ellipse at 50% 30%,#1d4a37 0%,#0f2c20 55%,#081a12 100
 .tipo .g:after{inset:7.6mm;border-radius:0}
 .tipo .rib-v{height:45mm;width:8mm;margin-left:-4mm}.tipo .rib-h{top:37mm;height:8mm}.tipo .bow{top:22mm;width:50mm;margin-left:-25mm}
 .tipo .body{margin-top:62mm;padding:0 14mm}.tipo .g.back .body{margin-top:19mm}
-.tipo .big{font-size:33pt}.tipo .msg{font-size:11.5pt;max-width:82mm}.tipo .sig{font-size:17pt}
+.tipo .big{font-size:33pt}.tipo .now{font-size:38pt}.tipo .msg{font-size:11.5pt;max-width:82mm}.tipo .sig{font-size:17pt}
 .tipo .foot,.tipo .g.back .exp{margin-bottom:12mm}.tipo .g.back .qr img{width:40mm;height:40mm}.tipo .g.back .pk{font-size:21pt}
 @media print{body.pro{background:#0c2219}}@media screen{body.pro .tipo .cell{margin:0 auto 8mm;box-shadow:0 2mm 8mm rgba(0,0,0,.3)}}`;
 
@@ -130,29 +131,27 @@ const BOW = `<svg class="bow" viewBox="0 0 120 60" xmlns="http://www.w3.org/2000
 <ellipse cx="60" cy="30" rx="8" ry="7" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/></svg>`;
 const STARS = '<div class="stars">' + [[8, 10], [86, 14], [14, 44], [90, 48], [6, 78], [92, 86], [18, 96], [86, 116]].map(([x, y]) => `<i style="left:${x}%;top:${y}mm">✦</i>`).join('') + '</div>';
 
-function giftFront(m: 4 | 5) {
-  const body =
-    m === 4
-      ? `<div class="pre">CRĂCIUN FERICIT</div><div class="big">Pentru tine, iubitule</div>
-<div class="msg">Tot anul ai grijă de noi. Acum e rândul tău să fii răsfățat: ți-am pregătit o oră doar a ta, la TAF Barbers.</div>
-<div class="sig">Te iubesc mult!</div>`
-      : `<div class="pre">CRĂCIUN FERICIT</div><div class="big">Un cadou pentru tine</div>
-<div class="ln">Pentru:<span></span></div><div class="ln" style="margin-top:4mm">Mesajul meu:<span></span></div><div class="ln"><span></span></div><div class="ln"><span></span></div>
-<div class="ln" style="margin-top:4mm">De la:<span></span></div>`;
-  return `<div class="cell"><div class="g"><div class="rib-v"></div><div class="rib-h"></div>${STARS}${BOW}<div class="body">${body}<div class="foot">Întoarce cartea ✦</div></div></div></div>`;
+/** Fața voucherului verde de reducere (aceeași pentru toată seria): pachetul și prețul cu reducere. */
+function discountFront(c: Code, i: VoucherInfo) {
+  const t = texts(c, i);
+  const price = t.pay && i.packageValue ? `<div class="old">${money(i.packageValue)} lei</div><div class="now">${t.pay} lei</div><div class="cu">cu acest voucher</div>` : `<div class="now">${esc(t.off)}</div><div class="cu">${esc(t.what)}</div>`;
+  return `<div class="cell"><div class="g"><div class="rib-v"></div><div class="rib-h"></div>${STARS}${BOW}<div class="body">
+<div class="pre">DE CRĂCIUN, PENTRU EL</div><div class="pn2">${esc(i.packageName || 'Un cadou pentru el')}</div>
+<div class="msg">Un răsfăț doar pentru el, la ${esc(i.shop)}.</div>${price}
+<div class="foot">Întoarce cartea ✦</div></div></div></div>`;
 }
 
-async function giftBack(c: Code, i: VoucherInfo) {
-  // QR-ul duce la /surpriza/COD: dacă pachetul s-a cumpărat deja cu codul, pagina de prezentare și programare;
-  // dacă nu, pagina de cumpărare cu reducerea aplicată. Codul nu e scris pe carte: se aplică singur la scanare.
-  const url = `${i.site}/surpriza/${encodeURIComponent(c.code)}`;
+/** Spatele: codul QR duce la pagina de cumpărare, cu reducerea codului aplicată singură. */
+async function discountBack(c: Code, i: VoucherInfo) {
+  const url = `${i.site}/cadou?cod=${encodeURIComponent(c.code)}`;
   const qr = await QRCode.toDataURL(url, { width: 500, margin: 1, errorCorrectionLevel: 'M' });
   return `<div class="cell"><div class="g back">${STARS}<div class="body">
-<div class="logo">${esc(i.shop)}</div><div class="k">CADOU</div>
-<div class="pk">${esc(i.packageName || 'O vizită la noi')}</div>
-<div class="sub">Un răsfăț doar pentru tine</div>
+<div class="logo">${esc(i.shop)}</div><div class="k">VOUCHER DE CRĂCIUN</div>
+<div class="pk">${esc(i.packageName || 'Card cadou')}</div>
 <div class="qr"><img src="${qr}" alt=""></div>
-<div class="scan">Scanează și descoperă surpriza</div>
+<div class="scan">Scanează și cumpără cadoul</div>
+<div class="how">Reducerea se aplică singură. Primești cadoul pe e-mail, gata de printat și pus sub brad.</div>
+<div class="cd">${esc(c.code)}</div>
 ${i.expires ? `<div class="exp">Valabil până pe ${esc(i.expires)}.</div>` : '<div class="exp"></div>'}
 </div></div></div>`;
 }
@@ -162,9 +161,9 @@ export async function printPromoVouchers(model: VoucherModel, codes: Code[], inf
   const w = window.open('', '_blank');
   if (!w) return false;
   w.document.write('<p style="font-family:sans-serif;padding:20px">Se pregătesc voucherele…</p>');
-  if (model === 4 || model === 5) {
-    const backs = await Promise.all(codes.map((c) => giftBack(c, info)));
-    const front = giftFront(model);
+  if (model === 4) {
+    const backs = await Promise.all(codes.map((c) => discountBack(c, info)));
+    const front = codes.length ? discountFront(codes[0], info) : '';
     const sheets: string[] = [];
     for (let k = 0; k < codes.length; k += 4) {
       const n = Math.min(4, codes.length - k);

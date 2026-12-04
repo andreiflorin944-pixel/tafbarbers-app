@@ -57,6 +57,7 @@ r = await req('POST', '/admin/gift-promos/quote', { code: pcode, amount: 180 }, 
 const good = { amount: 180, recipientName: 'Andrei', recipientPhone: '0745 222 333', message: 'Crăciun fericit!', buyerName: 'Ioana Pop', buyerPhone: '0744123456', buyerEmail: 'ioana@test.ro', terms: true };
 r = await req('POST', '/gift-web', { ...good, amount: 100 }, null, ip); ok(r.status === 400, 'other amounts refused in package mode');
 r = await req('POST', '/gift-web', { ...good, recipientPhone: '' }, null, ip); ok(r.status === 400 && r.body.error === 'recipient_phone_required', 'package without recipient phone refused');
+r = await req('POST', '/gift-web', { ...good, buyerEmail: '' }, null, ip); ok(r.status === 400 && r.body.error === 'email_required', 'package without buyer e-mail refused');
 r = await req('POST', '/gift-web', good, null, ip);
 let s = calls.filter((c) => c.path === '/v1/checkout/sessions').at(-1);
 ok(r.status === 200 && s.form['line_items[0][price_data][unit_amount]'] === '14999', `no code: Stripe charges 149,99 (${s.form['line_items[0][price_data][unit_amount]']})`);
@@ -69,6 +70,12 @@ const wb = await w.json().catch(() => null);
 ok(wb?.result === 'gift_paid', `webhook accepts 129,99 (${wb?.result})`);
 page = await (await fetch(s.form.success_url.replace(/^https?:\/\/[^/]+/, H))).text();
 ok(page.includes('Experiența TAF') && page.includes('valoare 180 lei') && page.includes('masaj capilar') && !page.includes('129'), 'voucher: package, value 180, no paid price');
+ok(page.includes('Descarcă cadoul (PDF)') && page.includes('/cadou-pdf/fata.jpg'), 'voucher page: gift front/back + PDF button');
+const pdfUrl = page.match(/href="([^"]*\/cadou\/pdf\?[^"]+)"/)?.[1]?.replace(/&amp;|&#38;/g, '&');
+const pr = pdfUrl ? await fetch(pdfUrl.replace(/^https?:\/\/[^/]+/, H)) : null;
+const pb = pr ? new Uint8Array(await pr.arrayBuffer()) : new Uint8Array();
+ok(pr?.status === 200 && pr.headers.get('content-type') === 'application/pdf' && new TextDecoder().decode(pb.slice(0, 5)) === '%PDF-' && pb.length > 100000, `gift PDF served (${pb.length} bytes)`);
+const bad = await fetch(`${H}/cadou/pdf?id=${m.ref}&k=gresit`); ok(bad.status === 404, 'gift PDF needs the key');
 
 r = await req('GET', '/admin/gift-cards?status=paid', null, at);
 const row = r.body.find((g) => g.id === m.ref);
