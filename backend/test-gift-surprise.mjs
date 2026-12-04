@@ -12,5 +12,5 @@ let x=await fetch(B+'/surpriza/'+codes[0],{redirect:'manual'});ok(x.status===302
 x=await fetch(B+'/surpriza/NUEXISTA',{redirect:'manual'});ok(x.status===302,'unknown code: purchase page');
 r=await req('POST','/admin/gift-cards',{amount:180,recipientName:'Mihai',recipientPhone:'0744123456',message:'Te iubesc!',payMethod:'cash',promoCode:codes[1]},at);ok(r.status===201,'bought at salon with code');
 x=await fetch(B+'/surpriza/'+codes[1].toLowerCase(),{redirect:'manual'});const h=await x.text();
-ok(x.status===200&&h.includes('Experiența TAF')&&h.includes('Un răsfăț doar pentru tine')&&h.includes('Te iubesc')&&h.includes(r.body.code)&&h.includes('456'),'bought: presentation page with booking steps');
+ok(x.status===200&&h.includes('Experiența TAF')&&h.includes('Un răsfăț doar pentru tine')&&h.includes('Te iubesc')&&h.includes('Te găsim după numărul')&&!h.includes(r.body.code),'bought: presentation page with booking steps');
 
