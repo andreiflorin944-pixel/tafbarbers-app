@@ -596,3 +596,4 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .move-ask > span { font-size: 20px; color: var(--muted); }
 .cal-ghost.clash { --c: var(--danger); }
 .cal-ghost.clash span { color: var(--danger); }
+.move-warn { margin: 10px 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #e0a400 16%, transparent); border: 1px solid color-mix(in srgb, #e0a400 55%, transparent); }

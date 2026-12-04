@@ -129,7 +129,7 @@ const fmt = (t: string) => {
 const TOO_LATE = /no longer be changed|no longer be cancel|notice/i;
 /** Mesajele Barberly, pe înțelesul tuturor. */
 function explain(msg: string) {
-  if (/already taken/i.test(msg)) return 'Ora e deja ocupată în Barberly de altă programare. Verifică să nu fie o programare dublă.';
+  if (/already taken/i.test(msg)) return 'Ora e deja ocupată în Barberly de altă programare. Dacă ai pus-o intenționat peste alta, e în regulă; altfel verifică să nu fie o programare dublă.';
   if (TOO_LATE.test(msg)) return 'Barberly nu mai permite schimbări atât de aproape de oră. Fă schimbarea de mână în Barberly.';
   return msg;
 }

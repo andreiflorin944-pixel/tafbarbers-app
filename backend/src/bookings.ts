@@ -62,6 +62,8 @@ export async function createBooking(
     note?: string;
     source: 'app' | 'admin' | 'web';
     skipAvailabilityCheck?: boolean; // adminul poate pune peste program (ex. după ore)
+    /** Doar din panou (echipa știe ce face): poate pune programarea peste alta. Clienții (aplicație, site) nu pot niciodată. */
+    allowOverlap?: boolean;
     notify?: boolean;
     maxActive?: number; // din aplicație: câte programări viitoare poate avea clientul (verificat odată cu inserarea)
     adminId?: string | null; // cine a făcut-o din panou (nu primește el anunțul pentru echipă)
@@ -110,6 +112,8 @@ export async function createBooking(
   }
   if (!barberId) throw new HttpError(400, 'barber_required');
   // Programările făcute de client (nu cele din panou) pot intra ca cereri, dacă proprietarul a pornit aprobarea.
+  // Suprapunerea e voie doar din panou, cu „altă oră” bifată; la client (aplicație, site) niciodată.
+  const overlapOk = input.source === 'admin' && !!input.allowOverlap && !!input.skipAvailabilityCheck;
   const requested = input.source !== 'admin' && needsApproval(await getBusiness(env), barberId);
 
   // Prețul propriu al frizerului, dacă are unul pentru acest serviciu.
@@ -130,9 +134,9 @@ export async function createBooking(
   const res = await env.DB.prepare(
     `INSERT INTO bookings (id, client_id, barber_id, service_id, starts_at, ends_at, price_bani, source, note, status, location_id, series_id, walkin_name)
      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT location_id FROM barbers WHERE id = ?), ?, ?
-     WHERE NOT EXISTS (
+     WHERE (? OR NOT EXISTS (
        SELECT 1 FROM bookings WHERE barber_id = ? AND status IN ${HOLDS_SLOT} AND starts_at < ? AND ends_at > ?
-     ) ${limit}`,
+     )) ${limit}`,
   )
     .bind(
       id,
@@ -148,6 +152,7 @@ export async function createBooking(
       barberId,
       input.seriesId ?? null,
       input.clientId === WALKIN_ID ? (input.walkinName ?? '').trim().slice(0, 80) : null,
+      overlapOk ? 1 : 0,
       barberId,
       iso(end),
       iso(start),
@@ -305,8 +310,8 @@ export async function reportLate(
 
 /**
  * Ce se poate schimba la o programare confirmată: ora (`start`), frizerul, serviciul și prețul în lei (`discount` spune de unde vine
- * reducerea, pentru jurnal). Ora nouă trebuie să fie liberă, ca la o programare nouă din panou; `force` o pune oricum (peste program),
- * doar să nu se suprapună cu altă programare. La mutare clientul primește mesaj (`notify: false` îl oprește).
+ * reducerea, pentru jurnal). Ora nouă trebuie să fie liberă, ca la o programare nouă din panou; `force` o pune oricum
+ * (peste program, într-o pauză sau peste altă programare: echipa știe ce face). Se folosește doar din panou / aplicația echipei. La mutare clientul primește mesaj (`notify: false` îl oprește).
  */
 export type BookingEdit = { start?: string; barberId?: string; serviceId?: string; price?: number | null; discount?: string | null; force?: boolean; notify?: boolean };
 
@@ -360,15 +365,15 @@ export async function editBooking(env: Env, id: string, input: BookingEdit, admi
     const slots = await availability(env, { serviceId, barberId, day: localDay(env.TIMEZONE, start), excludeBookingId: id, access: 'staff', anyTime: true, extraServiceIds: extraIds });
     if (!slots.some((s) => Date.parse(s.start) === start.getTime() && s.barberId === barberId)) throw new HttpError(409, 'slot_unavailable');
   }
-  // Suprapunerea cu altă programare se verifică în aceeași instrucțiune (și cu `force`).
+  // Suprapunerea cu altă programare se verifică în aceeași instrucțiune; cu `force` echipa o poate pune și peste alta.
   const r = await env.DB.prepare(
     `UPDATE bookings SET barber_id = ?, service_id = ?, starts_at = ?, ends_at = ?, price_bani = ?,
        location_id = CASE WHEN ? THEN (SELECT location_id FROM barbers WHERE id = ?) ELSE location_id END,
        reminder_24h_at = CASE WHEN ? THEN NULL ELSE reminder_24h_at END, reminder_2h_at = CASE WHEN ? THEN NULL ELSE reminder_2h_at END
      WHERE id = ? AND status = 'confirmed'
-       AND NOT EXISTS (SELECT 1 FROM bookings o WHERE o.id != ? AND o.barber_id = ? AND o.status IN ${HOLDS_SLOT} AND o.starts_at < ? AND o.ends_at > ?)`,
+       AND (? OR NOT EXISTS (SELECT 1 FROM bookings o WHERE o.id != ? AND o.barber_id = ? AND o.status IN ${HOLDS_SLOT} AND o.starts_at < ? AND o.ends_at > ?))`,
   )
-    .bind(barberId, serviceId, iso(start), iso(end), price, barberChanged ? 1 : 0, barberId, moved ? 1 : 0, moved ? 1 : 0, id, id, barberId, iso(end), iso(start))
+    .bind(barberId, serviceId, iso(start), iso(end), price, barberChanged ? 1 : 0, barberId, moved ? 1 : 0, moved ? 1 : 0, id, input.force ? 1 : 0, id, barberId, iso(end), iso(start))
     .run();
   if (!r.meta.changes) {
     const now = await env.DB.prepare('SELECT status FROM bookings WHERE id = ?').bind(id).first<{ status: string }>();
