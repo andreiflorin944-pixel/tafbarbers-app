@@ -87,6 +87,7 @@ const MESSAGES: Record<string, string> = {
   booking_changed: 'Programarea s-a schimbat între timp. Redeschide-o și încearcă din nou.',
   booking_not_editable: 'Programarea nu se mai poate modifica: doar cele confirmate se mută sau se schimbă.',
   invalid_phone: 'Numărul de telefon nu e corect.',
+  recipient_phone_required: 'Pentru pachet, scrie telefonul celui care îl primește: cu el intră în aplicație și se programează.',
   owner_only: 'Doar proprietarul poate face asta.',
   invalid_site_key: 'Cheia de site nu pare corectă. Copiaz-o din nou din Cloudflare (Site Key).',
   invalid_secret: 'Cheia secretă nu pare corectă. Copiaz-o din nou din Cloudflare (Secret Key).',

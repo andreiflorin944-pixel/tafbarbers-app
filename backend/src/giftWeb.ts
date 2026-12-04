@@ -95,7 +95,7 @@ ${choose}<div class="card"><ol class="steps"><li><span class="n">1</span><span>$
 <form id="f" class="card" novalidate>
 ${pk ? '' : `<b>Suma</b><div class="chips" id="am">${amounts}</div>`}
 <label${pk ? ' style="margin-top:0"' : ''}>Pentru cine este (numele)<input id="rn" maxlength="80" placeholder="ex. Andrei" required></label>
-<label>Telefonul lui (opțional, ca să primească codul prin SMS)<input id="rp" type="tel" placeholder="07xx xxx xxx" autocomplete="off"></label>
+<label>${pk ? 'Telefonul lui (cu el intră în aplicație și își face programarea)' : 'Telefonul lui (opțional, ca să primească codul prin SMS)'}<input id="rp" type="tel" placeholder="07xx xxx xxx" autocomplete="off"${pk ? ' required' : ''}></label>
 <label>Urarea ta (apare pe voucher)<textarea id="msg" maxlength="200">${esc(o.wish)}</textarea></label>
 <hr style="border:0;border-top:1px solid #2a2a2a;margin:18px 0 6px">
 <label>Numele tău<input id="bn" maxlength="80" autocomplete="name" required></label>
@@ -115,7 +115,7 @@ let tok=null;try{tok=localStorage.getItem('taf-token')}catch(_){}
 if(tok)fetch('/v1/me',{headers:{authorization:'Bearer '+tok}}).then(r=>r.ok?r.json():null).then(m=>{if(!m)return;if(!$('bn').value)$('bn').value=m.name||'';if(!$('bp').value)$('bp').value=m.phone||'';if(!$('be').value)$('be').value=m.email||''}).catch(()=>{});
 let amount=${pk ? pk.value : (o.preset ?? 'null')};const PK=${pk ? JSON.stringify({ value: pk.value, price: pk.price }) : 'null'};
 const fmt=(n)=>Number(n).toLocaleString('ro-RO',{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2});
-const E={invalid_amount:'Alege o sumă.',recipient_required:'Scrie pentru cine este cardul.',name_required:'Scrie numele tău.',invalid_phone:'Numărul de telefon nu pare corect.',invalid_email:'E-mailul nu pare corect.',terms_required:'Bifează că ai citit Termenii.',captcha_required:'Confirmă că nu ești robot.',captcha_failed:'Confirmă din nou că nu ești robot.',too_many_requests:'Prea multe încercări. Mai încearcă peste câteva minute.',gift_cards_off:'Momentan cardurile cadou nu se vând online.',payments_off:'Momentan plata cu cardul nu e disponibilă.',promo_invalid:'Codul de reducere nu mai e valabil.',promo_expired:'Codul de reducere a expirat.',promo_used_up:'Codul de reducere a fost deja folosit.'};
+const E={invalid_amount:'Alege o sumă.',recipient_required:'Scrie pentru cine este cardul.',name_required:'Scrie numele tău.',invalid_phone:'Numărul de telefon nu pare corect.',recipient_phone_required:'Scrie telefonul celui care primește cadoul: cu el intră în aplicație și se programează.',invalid_email:'E-mailul nu pare corect.',terms_required:'Bifează că ai citit Termenii.',captcha_required:'Confirmă că nu ești robot.',captcha_failed:'Confirmă din nou că nu ești robot.',too_many_requests:'Prea multe încercări. Mai încearcă peste câteva minute.',gift_cards_off:'Momentan cardurile cadou nu se vând online.',payments_off:'Momentan plata cu cardul nu e disponibilă.',promo_invalid:'Codul de reducere nu mai e valabil.',promo_expired:'Codul de reducere a expirat.',promo_used_up:'Codul de reducere a fost deja folosit.'};
 const P={promo_invalid:'Codul nu există sau nu mai e activ.',promo_expired:'Codul a expirat.',promo_used_up:'Codul a fost deja folosit.',too_many_requests:'Prea multe încercări. Mai încearcă peste câteva minute.'};
 let promo=null;
 const label=()=>{$('go').textContent=!amount?'Alege suma':promo?${JSON.stringify(o.cta)}+' · '+fmt(promo.price)+' lei':${JSON.stringify(o.cta)}+' · '+fmt(PK?PK.price:amount)+' lei';
