@@ -109,9 +109,22 @@ background:radial-gradient(ellipse at 50% 30%,#1d4a37 0%,#0f2c20 55%,#081a12 100
 .g.back .scan{font-family:Georgia,serif;font-style:italic;font-size:12pt;color:#f6e3a6;margin-top:4mm}
 .g.back .how{font-size:7.5pt;line-height:1.4;margin-top:1.2mm;max-width:72mm;color:#f7ecd2;opacity:.9}
 .g.back .cd{margin-top:2.5mm;font-family:ui-monospace,Menlo,monospace;font-weight:800;font-size:10.5pt;letter-spacing:.4mm;padding:1.2mm 3mm;border:0.35mm dashed #d4af5a;border-radius:2mm;color:#f6e3a6}
-.g.back .exp{font-size:7pt;opacity:.7;margin-top:auto;margin-bottom:5mm}`;
+.g.back .exp{font-size:7pt;opacity:.7;margin-top:auto;margin-bottom:5mm}
+/* Pentru tipografie: câte o carte pe pagină, A6 (105 × 148 mm) + 3 mm margine de tăiere (bleed) = 111 × 154 mm,
+   fără colțuri rotunjite; rama aurie stă la 6 mm de marginea paginii (3 mm în interiorul tăieturii). Pagini: față, spate 1, față, spate 2… */
+.tipo{display:none}body.pro .sheet{display:none}body.pro .tipo{display:block}
+.tipo .cell{width:111mm;height:154mm;padding:0;border:0;overflow:hidden;break-after:page;page-break-after:always}.tipo .cell:last-child{break-after:auto;page-break-after:auto}
+.tipo .g{border:0;border-radius:0}.tipo .g:before{content:"";position:absolute;inset:6mm;border:0.7mm solid #d4af5a;pointer-events:none}
+.tipo .g:after{inset:7.6mm;border-radius:0}
+.tipo .rib-v{height:45mm;width:8mm;margin-left:-4mm}.tipo .rib-h{top:37mm;height:8mm}.tipo .bow{top:22mm;width:50mm;margin-left:-25mm}
+.tipo .body{margin-top:62mm;padding:0 14mm}.tipo .g.back .body{margin-top:19mm}
+.tipo .big{font-size:33pt}.tipo .msg{font-size:11.5pt;max-width:82mm}.tipo .sig{font-size:17pt}
+.tipo .foot,.tipo .g.back .exp{margin-bottom:12mm}.tipo .g.back .qr img{width:40mm;height:40mm}.tipo .g.back .pk{font-size:21pt}
+@media print{body.pro{background:#0c2219}}@media screen{body.pro .tipo .cell{margin:0 auto 8mm;box-shadow:0 2mm 8mm rgba(0,0,0,.3)}}`;
 
-const BOW = `<svg class="bow" viewBox="0 0 120 60" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="gb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6e3a6"/><stop offset=".5" stop-color="#d4af5a"/><stop offset="1" stop-color="#8f6d25"/></linearGradient></defs>
+// Culoarea aurie a fundei, o singură dată în pagină (nu ascunsă), ca funda să fie aurie și când foile A4 sunt ascunse.
+const BOW_DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="gb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6e3a6"/><stop offset=".5" stop-color="#d4af5a"/><stop offset="1" stop-color="#8f6d25"/></linearGradient></defs></svg>`;
+const BOW = `<svg class="bow" viewBox="0 0 120 60" xmlns="http://www.w3.org/2000/svg">
 <path d="M60 30 C40 2 6 4 10 24 C13 38 40 38 60 30Z" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/><path d="M60 30 C80 2 114 4 110 24 C107 38 80 38 60 30Z" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/>
 <path d="M56 32 L40 58 L48 55 L52 60 L60 34Z" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/><path d="M64 32 L80 58 L72 55 L68 60 L60 34Z" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/>
 <ellipse cx="60" cy="30" rx="8" ry="7" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/></svg>`;
@@ -160,12 +173,19 @@ export async function printPromoVouchers(model: VoucherModel, codes: Code[], inf
       const mirrored = [b[1] ?? '<div class="cell"></div>', b[0], b[3] ?? '<div class="cell"></div>', b[2] ?? '<div class="cell"></div>'].slice(0, n <= 2 ? 2 : 4);
       sheets.push(`<div class="sheet">${Array(n).fill(front).join('')}</div>`, `<div class="sheet">${mirrored.join('')}</div>`);
     }
+    // Fișierul pentru tipografie: fața, apoi spatele cu codul QR al fiecărui voucher (față-verso, câte o carte pe pagină).
+    const tipo = backs.map((b) => front + b).join('');
+    const pro =
+      `<script>var A4='@page{size:A4;margin:8mm}',T6='@page{size:111mm 154mm;margin:0}';function pg(a,b){var s=document.querySelector('style');s.textContent=s.textContent.replace(a,b)}` +
+      `function tipo(){document.body.classList.add('pro');pg(A4,T6);setTimeout(function(){print()},300)}` +
+      `addEventListener('afterprint',function(){if(document.body.classList.contains('pro')){document.body.classList.remove('pro');pg(T6,A4)}})</script>`;
     w.document.open();
     w.document.write(
       `<!doctype html><html lang="ro"><head><meta charset="utf-8"><title>Vouchere cadou · ${esc(info.shop)}</title>` +
         `<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap" rel="stylesheet">` +
-        `<style>${CSS}${GIFT_CSS}</style></head><body>` +
-        `<div class="bar">${codes.length} ${codes.length === 1 ? 'voucher' : 'vouchere'}, câte 4 pe foaie A4. Printează <b>față-verso</b> (întoarcere pe latura lungă), apoi taie pe liniile punctate.<button onclick="print()">Printează</button></div>${sheets.join('')}</body></html>`,
+        `<style>${CSS}${GIFT_CSS}</style></head><body>${BOW_DEFS}` +
+        `<div class="bar">${codes.length} ${codes.length === 1 ? 'voucher' : 'vouchere'}, câte 4 pe foaie A4. Printează <b>față-verso</b> (întoarcere pe latura lungă), apoi taie pe liniile punctate.<button onclick="print()">Printează</button>` +
+        `<button onclick="tipo()" title="PDF pentru tipografie: A6 cu 3 mm margine de tăiere, câte o carte pe pagină (față, spate, față, spate…). La printare alege „Salvează ca PDF”.">PDF pentru tipografie</button></div>${sheets.join('')}<div class="tipo">${tipo}</div>${pro}</body></html>`,
     );
     w.document.close();
     return true;
