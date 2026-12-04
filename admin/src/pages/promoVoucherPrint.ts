@@ -121,8 +121,8 @@ function giftFront(m: 4 | 5) {
   const body =
     m === 4
       ? `<div class="pre">CRĂCIUN FERICIT</div><div class="big">Pentru tine, iubitule</div>
-<div class="msg">Tot anul ai grijă de noi. În seara asta e rândul tău să fii răsfățat. Ți-am pregătit o oră doar a ta, la TAF Barbers.</div>
-<div class="sig">Cu drag, a ta</div>`
+<div class="msg">Tot anul ai grijă de noi. Acum e rândul tău să fii răsfățat: ți-am pregătit o oră doar a ta, la TAF Barbers.</div>
+<div class="sig">Te iubesc mult!</div>`
       : `<div class="pre">CRĂCIUN FERICIT</div><div class="big">Un cadou pentru tine</div>
 <div class="ln">Pentru:<span></span></div><div class="ln" style="margin-top:4mm">Mesajul meu:<span></span></div><div class="ln"><span></span></div><div class="ln"><span></span></div>
 <div class="ln" style="margin-top:4mm">De la:<span></span></div>`;

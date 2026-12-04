@@ -263,27 +263,27 @@ giftWebPublic.get('/surpriza/:code', async (c) => {
   const [biz, s] = await Promise.all([getBusiness(c.env), getSeasonCampaign(c.env)]);
   const base = publicBase(c.env, c.req.url);
   const name = g.package_name || 'Cadoul tău';
-  const items = (g.package_items ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  // Ce conține: lista de acum din panou (Campanie de sezon), dacă e același pachet; altfel cea de la cumpărare.
+  const items = (s.packageName === g.package_name && s.packageItems ? s.packageItems : (g.package_items ?? '')).split(',').map((x) => x.trim()).filter(Boolean);
   const tz = c.env.TIMEZONE || 'Europe/Bucharest';
   const until = g.expires_at ? new Date(g.expires_at).toLocaleDateString('ro-RO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: tz }) : '';
   const from = [s.bookFrom, g.valid_from ?? ''].filter(Boolean).sort().at(-1);
   const img = s.imageUrl ? (s.imageUrl.startsWith('/') ? base + s.imageUrl : s.imageUrl) : `${base}/campanii/craciun.jpg`;
-  const phoneHint = g.recipient_phone ? ` (cel terminat în ${esc(g.recipient_phone.slice(-3))})` : '';
   return c.html(`${head(`${name} · ${biz.name}`, 'Un răsfăț doar pentru tine', img, `${base}/surpriza`)}<meta name="robots" content="noindex"><style>
 .hero2{margin:0 -18px;height:230px;background:#111 center/cover;position:relative}.hero2:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,#000)}
 .t{text-align:center}.t .shop{font-family:Georgia,serif;font-style:italic;color:${GOLD};font-size:22px;margin-top:6px}.t .pn{font-size:36px;font-weight:800;line-height:1.15;margin:6px 0 4px}
 .t .sub{font-family:Georgia,serif;font-style:italic;color:#e8e2d4;font-size:19px}.wish{font-family:Georgia,serif;font-style:italic;color:#e8e2d4;text-align:center;margin:14px 0 0}
 .btn{display:block;text-align:center;text-decoration:none;background:${GOLD};color:#000;font-weight:800;border-radius:14px;padding:15px;font-size:16px;margin-top:10px}.btn.s{background:#1c1c1c;color:#eee;border:1px solid #333}
 </style></head><body><main><div class="hero2" style="background-image:url('${esc(img)}')"></div>
-<div class="t"><div class="shop">${esc(biz.name)}</div><div class="k" style="margin-top:4px">CADOU 🎁</div><div class="pn">${esc(name)}</div><div class="sub">Un răsfăț doar pentru tine</div></div>
+<div class="t" style="margin-top:14px"><div class="pn">${esc(name)}</div><div class="sub">Un răsfăț doar pentru tine</div></div>
 ${g.message ? `<p class="wish">„${esc(g.message)}”${g.web_buyer_name ? `<br><span class="m">${esc(g.web_buyer_name.split(' ')[0] ?? '')}</span>` : ''}</p>` : ''}
 ${items.length ? `<div class="pkg" style="margin-top:20px"><h2 style="font-size:18px">Ce te așteaptă</h2><ul class="inc">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
 <div class="card"><h2 style="margin:0 0 10px;font-size:18px">Cum te programezi pe zi și oră</h2><ol class="steps">
 <li><span class="n">1</span><span>Instalează aplicația ${esc(biz.name)}.</span></li>
-<li><span class="n">2</span><span>Intră în cont cu numărul tău de telefon${phoneHint}. Cadoul e deja în contul tău.</span></li>
+<li><span class="n">2</span><span>Intră cu numărul tău de telefon: primești un cod prin SMS și contul se face singur. Cadoul te așteaptă acolo.</span></li>
 <li><span class="n">3</span><span>La <b>Servicii</b> alegi <b>${esc(name)}</b>, frizerul, ziua și ora.</span></li></ol>
 <p class="m" style="margin:12px 0 0">${from ? `Te poți programa începând de pe ${esc(roDay(from))}` : 'Te poți programa oricând'}${until ? `, până pe ${esc(until)}` : ''}.</p>
 <a class="btn" href="${esc(STORE_LINKS.appStore)}">iPhone · App Store</a><a class="btn" href="${esc(STORE_LINKS.play)}">Android · Google Play</a></div>
-<p class="m" style="text-align:center">Preferi să suni? ${biz.phone ? `<a href="tel:${esc(biz.phone)}">${esc(biz.phone)}</a> și spune codul cadoului: <b style="color:${GOLD}">${esc(g.code)}</b>` : `Spune la salon codul cadoului: <b style="color:${GOLD}">${esc(g.code)}</b>`}</p>
+<p class="m" style="text-align:center">Preferi să suni? ${biz.phone ? `<a href="tel:${esc(biz.phone)}">${esc(biz.phone)}</a>. ` : ''}Te găsim după numărul tău de telefon.</p>
 ${biz.address ? `<p class="m" style="text-align:center">${esc(biz.address)}</p>` : ''}</main></body></html>`);
 });
