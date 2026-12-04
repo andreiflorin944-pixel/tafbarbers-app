@@ -55,7 +55,7 @@ app.get('/v1/health', async (c) => {
   return c.json(h, h.ok ? 200 : 503);
 });
 // Statistici pe paginile simple ale site-ului (aceleași coduri și același acord ca pe prima pagină): vezi tracking.ts.
-for (const path of ['/cont', '/cadou', '/servicii', '/servicii/*', '/frizeri', '/intrebari-frecvente', '/descarca']) {
+for (const path of ['/cont', '/cadou', '/servicii', '/servicii/*', '/frizeri', '/intrebari-frecvente', '/descarca', '/surpriza/*']) {
   app.use(path, async (c, next) => {
     await next();
     if (c.req.method !== 'GET' || c.res.status !== 200 || !(c.res.headers.get('content-type') ?? '').includes('text/html')) return;

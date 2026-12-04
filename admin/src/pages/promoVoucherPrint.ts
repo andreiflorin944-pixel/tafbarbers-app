@@ -99,14 +99,14 @@ background:radial-gradient(ellipse at 50% 30%,#1d4a37 0%,#0f2c20 55%,#081a12 100
 .g .ln{width:100%;display:flex;align-items:flex-end;gap:2mm;font-family:Georgia,serif;font-style:italic;font-size:10pt;color:#e8cd85;margin-top:3.2mm;text-align:left}
 .g .ln span{flex:1;border-bottom:0.3mm solid rgba(232,205,133,.7);height:5mm}
 .g .foot{margin-top:auto;margin-bottom:5mm;font-family:Georgia,serif;font-style:italic;font-size:9pt;color:#e8cd85;letter-spacing:.3mm}
-.g.back .body{margin-top:9mm}
+.g.back .body{margin-top:12mm}
 .g.back .logo{font-family:Georgia,serif;font-style:italic;font-size:19pt;color:#f6e3a6}
-.g.back .k{font-size:7pt;letter-spacing:1.2mm;color:#e8cd85;font-weight:700;margin-top:1mm}
-.g.back .pk{font-family:Georgia,serif;font-size:15pt;font-weight:700;margin-top:4mm;color:#fff}
-.g.back .inc{margin:2.5mm 0 0;max-width:78mm}.g.back .inc span{color:#e8cd85;font-size:8pt}
-.g.back .qr{margin-top:5mm;background:#fff;border-radius:3mm;padding:2mm;border:0.6mm solid #d4af5a}
-.g.back .qr img{width:34mm;height:34mm;display:block}
-.g.back .scan{font-family:Georgia,serif;font-style:italic;font-size:11pt;color:#f6e3a6;margin-top:3mm}
+.g.back .k{font-size:8pt;letter-spacing:1.6mm;color:#e8cd85;font-weight:700;margin-top:1mm}
+.g.back .pk{font-family:Georgia,serif;font-size:19pt;font-weight:700;margin-top:6mm;color:#fff}
+.g.back .sub{font-family:"Great Vibes",Georgia,serif;font-style:italic;font-size:17pt;color:#f6e3a6;margin-top:1.5mm}
+.g.back .qr{margin-top:8mm;background:#fff;border-radius:3mm;padding:2mm;border:0.6mm solid #d4af5a}
+.g.back .qr img{width:38mm;height:38mm;display:block}
+.g.back .scan{font-family:Georgia,serif;font-style:italic;font-size:12pt;color:#f6e3a6;margin-top:4mm}
 .g.back .how{font-size:7.5pt;line-height:1.4;margin-top:1.2mm;max-width:72mm;color:#f7ecd2;opacity:.9}
 .g.back .cd{margin-top:2.5mm;font-family:ui-monospace,Menlo,monospace;font-weight:800;font-size:10.5pt;letter-spacing:.4mm;padding:1.2mm 3mm;border:0.35mm dashed #d4af5a;border-radius:2mm;color:#f6e3a6}
 .g.back .exp{font-size:7pt;opacity:.7;margin-top:auto;margin-bottom:5mm}`;
@@ -115,7 +115,7 @@ const BOW = `<svg class="bow" viewBox="0 0 120 60" xmlns="http://www.w3.org/2000
 <path d="M60 30 C40 2 6 4 10 24 C13 38 40 38 60 30Z" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/><path d="M60 30 C80 2 114 4 110 24 C107 38 80 38 60 30Z" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/>
 <path d="M56 32 L40 58 L48 55 L52 60 L60 34Z" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/><path d="M64 32 L80 58 L72 55 L68 60 L60 34Z" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/>
 <ellipse cx="60" cy="30" rx="8" ry="7" fill="url(#gb)" stroke="#7a5b1c" stroke-width="1"/></svg>`;
-const STARS = '<div class="stars">' + [[8, 10], [86, 14], [14, 44], [90, 48], [6, 78], [92, 86], [18, 96], [80, 104]].map(([x, y]) => `<i style="left:${x}%;top:${y}mm">✦</i>`).join('') + '</div>';
+const STARS = '<div class="stars">' + [[8, 10], [86, 14], [14, 44], [90, 48], [6, 78], [92, 86], [18, 96], [86, 116]].map(([x, y]) => `<i style="left:${x}%;top:${y}mm">✦</i>`).join('') + '</div>';
 
 function giftFront(m: 4 | 5) {
   const body =
@@ -130,16 +130,16 @@ function giftFront(m: 4 | 5) {
 }
 
 async function giftBack(c: Code, i: VoucherInfo) {
-  const url = `${i.site}/cadou?cod=${encodeURIComponent(c.code)}`;
+  // QR-ul duce la /surpriza/COD: dacă pachetul s-a cumpărat deja cu codul, pagina de prezentare și programare;
+  // dacă nu, pagina de cumpărare cu reducerea aplicată. Codul nu e scris pe carte: se aplică singur la scanare.
+  const url = `${i.site}/surpriza/${encodeURIComponent(c.code)}`;
   const qr = await QRCode.toDataURL(url, { width: 500, margin: 1, errorCorrectionLevel: 'M' });
   return `<div class="cell"><div class="g back">${STARS}<div class="body">
-<div class="logo">${esc(i.shop)}</div><div class="k">VOUCHER CADOU</div>
-${i.packageName ? `<div class="pk">${esc(i.packageName)}</div>` : '<div class="pk">O vizită la noi</div>'}
-${i.packageItems.length ? `<div class="inc">${i.packageItems.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
+<div class="logo">${esc(i.shop)}</div><div class="k">CADOU</div>
+<div class="pk">${esc(i.packageName || 'O vizită la noi')}</div>
+<div class="sub">Un răsfăț doar pentru tine</div>
 <div class="qr"><img src="${qr}" alt=""></div>
 <div class="scan">Scanează și descoperă surpriza</div>
-<div class="how">Se deschide pagina cadoului, cu surpriza deja aplicată. Sau intră pe ${esc(i.site.replace(/^https?:\/\//, ''))}/cadou și scrie codul:</div>
-<div class="cd">${esc(c.code)}</div>
 ${i.expires ? `<div class="exp">Valabil până pe ${esc(i.expires)}.</div>` : '<div class="exp"></div>'}
 </div></div></div>`;
 }
