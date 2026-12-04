@@ -75,7 +75,7 @@ export async function sendEmail(
   l: Omit<Log, 'channel'>,
   subject: string,
   html: string,
-  opts?: { unsubscribeUrl?: string },
+  opts?: { unsubscribeUrl?: string; attachments?: Array<{ filename: string; path: string }> },
 ): Promise<boolean> {
   const entry = { ...l, channel: 'email' as const };
   if (!env.EMAIL_API_KEY) {
@@ -104,6 +104,8 @@ export async function sendEmail(
         ...(opts?.unsubscribeUrl
           ? { headers: { 'List-Unsubscribe': `<${opts.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
           : {}),
+        // Fișiere atașate (ex. cadoul în PDF): Resend le ia singur de la link.
+        ...(opts?.attachments?.length ? { attachments: opts.attachments } : {}),
       }),
     });
     let res = await post();

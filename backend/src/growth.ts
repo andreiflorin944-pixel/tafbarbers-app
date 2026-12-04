@@ -641,7 +641,9 @@ export async function activateGiftCard(env: Env, id: string, adminId: string | n
   )
     .bind(id)
     .first<GiftCardRow>())!;
-  if (g.recipient_phone) {
+  // Pachetul de sezon (ex. Experiența TAF) e o surpriză: cel care îl primește nu află nimic la cumpărare (fără SMS, push sau e-mail).
+  // Îl găsește în aplicație când intră cu numărul lui; cumpărătorul primește cadoul pe e-mail, gata de printat.
+  if (g.recipient_phone && !g.package_name) {
     const shop = (await getBusiness(env)).name;
     // Push și e-mail doar pe un cont cu numărul dovedit (SMS-ul pleacă oricum pe număr, la cine îl are).
     const rc = await env.DB.prepare('SELECT id, name, lang FROM clients WHERE phone = ? AND deleted_at IS NULL AND coalesce(phone_unverified, 0) = 0').bind(g.recipient_phone).first<{ id: string; name: string; lang: string }>();
@@ -679,8 +681,28 @@ export async function activateGiftCard(env: Env, id: string, adminId: string | n
     // Cardul cadou e o tranzacție, nu o reclamă: SMS-ul pleacă și fără acord pentru oferte.
     if (ch?.sms) await sendSms(env, { kind: 'gift_card', recipient: g.recipient_phone }, `${title}. ${body}`);
   }
-  // Cumpărat de pe site (fără cont): cumpărătorul primește voucherul pe e-mail, cu linkul de printat. E chitanța lui, deci pleacă mereu.
-  if (g.web_buyer_email && publicBase(env)) {
+  if (g.package_name && publicBase(env)) {
+    // Cumpărătorul (de pe site sau din aplicație) primește cadoul în PDF, față și spate, de printat și pus sub brad.
+    const to = g.web_buyer_email || (g.buyer_client_id ? (await env.DB.prepare('SELECT email FROM clients WHERE id = ?').bind(g.buyer_client_id).first<{ email: string | null }>())?.email : null);
+    if (to) {
+      const shop = (await getBusiness(env)).name;
+      const pdf = await giftPdfUrl(env, publicBase(env), g.id);
+      await sendBrandEmail(
+        env,
+        { kind: 'gift_card', recipient: to },
+        `Cadoul tău ${g.package_name} e gata 🎁`,
+        {
+          lang: 'ro',
+          title: 'Mulțumim! Cadoul e gata',
+          body: `${g.package_name}${g.recipient_name ? ` pentru ${g.recipient_name}` : ''} e plătit. Cadoul e atașat în PDF, cu fața și spatele: îl poți printa și pune sub brad. ${g.recipient_name ? firstName(g.recipient_name) : 'Cel care îl primește'} nu primește niciun mesaj de la noi, ca să rămână surpriză. Scanează codul de pe spate, instalează aplicația ${shop}, intră cu numărul lui de telefon și găsește cadoul în cont.`,
+          transactional: true,
+          button: { label: 'Descarcă cadoul (PDF)', url: pdf },
+        },
+        [{ filename: `Cadou ${g.package_name}.pdf`, path: pdf }],
+      ).catch((e) => console.error('gift package email', e));
+    }
+  } else if (g.web_buyer_email && publicBase(env)) {
+    // Cumpărat de pe site (fără cont): cumpărătorul primește voucherul pe e-mail, cu linkul de printat. E chitanța lui, deci pleacă mereu.
     const shop = (await getBusiness(env)).name;
     const subject = `Voucherul tău cadou ${shop} · ${g.amount_bani / 100} lei`;
     await sendBrandEmail(env, { kind: 'gift_card', recipient: g.web_buyer_email }, subject, {
@@ -697,6 +719,8 @@ export async function activateGiftCard(env: Env, id: string, adminId: string | n
 
 /** Cheia din linkul voucherului cumpărat de pe site: fără ea, nimeni nu vede codul unui card doar ghicind id-ul. */
 export const voucherKey = async (env: Env, id: string) => (await sha256(`gift-web:${env.SOCIAL_KEY ?? env.ADMIN_SETUP_KEY ?? ''}:${id}`)).slice(0, 24);
+/** Linkul PDF-ului de printat al cadoului (pachetul de sezon), cu aceeași cheie ca voucherul. */
+export const giftPdfUrl = async (env: Env, base: string, id: string) => `${base}/cadou/pdf?id=${encodeURIComponent(id)}&k=${await voucherKey(env, id)}`;
 export const voucherUrl = async (env: Env, base: string, id: string) => `${base}/cadou/gata?id=${encodeURIComponent(id)}&k=${await voucherKey(env, id)}`;
 
 /** Folosește (o parte din) card la plata unei tunsori. Întoarce suma scăzută, în bani. */
