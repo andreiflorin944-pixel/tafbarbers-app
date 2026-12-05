@@ -10,6 +10,7 @@ import { pickImage } from '@/lib/pickImage';
 import { styles as ui } from '@/components/ui';
 import { useStaff } from '@/state/Staff';
 import { colors, space } from '@/theme';
+import { goClientApp } from '@/components/HeaderBack';
 
 type Item = { icon: ComponentProps<typeof Ionicons>['name']; label: string; sub?: string; to?: Href; web?: string; show: boolean };
 
@@ -187,7 +188,7 @@ export default function StaffMenu() {
               </View>
             </Pressable>
           ))}
-        <Pressable onPress={() => router.push('/')} style={s.row}>
+        <Pressable onPress={goClientApp} style={s.row}>
           <Ionicons name="person-outline" size={26} color={colors.muted} style={{ width: 34 }} />
           <View style={s.rowBody}>
             <Text style={[s.label, { color: colors.muted }]}>{t('menu.asClient')}</Text>

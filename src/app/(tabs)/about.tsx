@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { router } from 'expo-router';
 import { Linking, Pressable, Text, View } from 'react-native';
+import { BackRow } from '@/components/HeaderBack';
 import { Card, Logo, Screen, SectionTitle, styles } from '@/components/ui';
 import { socialUrl, whatsappUrl } from '@/lib/contact';
 import { dayName } from '@/lib/dates';
@@ -17,6 +18,8 @@ export default function About() {
 
   return (
     <Screen tab>
+      {/* „Despre salon” nu are buton în bara de jos, deci are „Înapoi” aici (spre Acasă sau Cont, de unde a venit). */}
+      <BackRow />
       <View style={{ paddingHorizontal: 72, paddingVertical: space.lg }}>
         <Logo size={0.6} />
       </View>
