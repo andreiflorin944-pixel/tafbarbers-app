@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Alert,
+  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -160,7 +161,8 @@ export function BookingSheet({
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: "flex-end" }}>
+      {/* Tastatura (notă, modificare) nu mai acoperă câmpurile; fereastra nu urcă niciodată sub ceas / Dynamic Island. */}
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: "flex-end", paddingTop: insets.top + space.sm }}>
         <Pressable
           style={[StyleSheet.absoluteFill, s.backdrop]}
           onPress={onClose}
@@ -168,13 +170,17 @@ export function BookingSheet({
         />
         <View style={[s.sheet, { paddingBottom: space.xl + insets.bottom }]}>
           <View style={s.handle} />
-          <ScrollView keyboardShouldPersistTaps="handled">
-          <View style={[ui.row, { justifyContent: "space-between" }]}>
+          <View style={[ui.row, { justifyContent: "space-between", marginBottom: space.xs }]}>
             <Text style={s.title} numberOfLines={1}>
               {b.clientName || b.clientPhone || t("common.client")}
             </Text>
             <Text style={[s.status, { color: st.color }]}>{t(st.label)}</Text>
+            {/* X mereu vizibil sus: fereastra e lungă și „Închide” nu se vedea fără derulare. */}
+            <Pressable onPress={onClose} hitSlop={10} style={s.close} accessibilityRole="button" accessibilityLabel={t("common.close")}>
+              <Ionicons name="close" size={22} color={colors.text} />
+            </Pressable>
           </View>
+          <ScrollView keyboardShouldPersistTaps="handled">
           {(b.lateMin || b.lateNote) && b.status === "confirmed" ? (
             <View style={[s.birthday, { borderColor: colors.gold }]}>
               <Text style={{ fontSize: 20 }}>💬</Text>
@@ -391,7 +397,7 @@ export function BookingSheet({
           )}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
       {extraOpen ? (
         <ExtraSheet
           booking={b as never}
@@ -1032,6 +1038,7 @@ const s = StyleSheet.create({
     marginBottom: space.md,
   },
   title: { color: colors.text, fontSize: 20, fontWeight: "800", flex: 1 },
+  close: { width: 36, height: 36, borderRadius: 18, marginLeft: space.sm, backgroundColor: colors.cardAlt, alignItems: "center", justifyContent: "center" },
   status: { fontWeight: "700", fontSize: 13 },
   choice: {
     borderWidth: 1,

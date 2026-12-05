@@ -21,6 +21,10 @@ import { colors } from '@/theme';
 
 installCrashReporter();
 
+// Un ecran deschis direct dintr-un link (QR, notificare, site) are mereu dedesubt pagina Acasă,
+// ca să aibă butonul „Înapoi” (și ca butonul înapoi de pe Android să nu închidă aplicația).
+export const unstable_settings = { anchor: '(tabs)' };
+
 const theme = {
   ...DarkTheme,
   colors: { ...DarkTheme.colors, background: colors.bg, card: colors.bg, primary: colors.gold, text: colors.text, border: colors.border },
@@ -118,7 +122,7 @@ function RootStack() {
       <Stack.Screen name="book/index" options={{ headerShown: false }} />
       <Stack.Screen name="barbers" options={{ title: t('nav.barbers') }} />
       <Stack.Screen name="barber/[id]" options={{ title: t('nav.barber') }} />
-      <Stack.Screen name="service/[id]" options={{ title: '', headerTransparent: true }} />
+      <Stack.Screen name="service/[id]" options={{ title: '', headerTransparent: true, headerLeft: () => <HeaderBack round /> }} />
       <Stack.Screen name="legal/[doc]" options={{ title: '' }} />
       <Stack.Screen name="staff/login" options={{ title: t('nav.staffLogin'), presentation: 'modal', headerLeft: () => <HeaderBack /> }} />
       <Stack.Screen name="staff/(tabs)" options={{ headerShown: false }} />
