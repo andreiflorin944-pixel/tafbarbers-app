@@ -10,7 +10,7 @@ import { barberlyPushAdmin } from '../barberlyPush';
 import { announceAdmin } from '../announce';
 import { captchaAdmin, requireCaptcha } from '../captcha';
 import { checkCode, issueCode, useCode } from '../otp';
-import { clearFailures, lockedAny, loginKeys, recordFailure } from '../clientPassword';
+import { clearFailures, failWrongPassword, loginKeys, recordFailure, throwIfLocked } from '../clientPassword';
 import { barberHours, bookingsBrief, hoursConflicts, overlapping } from '../scheduleConflicts';
 import {
   createSession,
@@ -133,18 +133,18 @@ adminRoutes.post('/login', async (c) => {
   // Ca la clienți: 5 parole greșite în 15 minute pe cont (sau pe adresa scrisă) și 20 pe IP blochează intrarea 15 minute.
   // Cheile echipei au prefix propriu, ca blocarea unui cont de client să nu le atingă (și invers).
   const keys = await loginKeys(c, email ? { kind: 'email', value: `staff:${email}` } : null, a ? [`staff:${a.id}`] : []);
-  if (await lockedAny(c.env, keys)) throw new HttpError(429, 'login_locked');
-  // Verificăm parola și când contul nu există, ca timpul de răspuns să nu-l dea de gol.
-  const ok = await verifyPassword(password, a?.password_hash ?? DUMMY_HASH);
-  if (!a || !ok) {
+  await throwIfLocked(c.env, keys);
+  // Mesaj precis (cererea lui florin, 5 dec 2026): nu există cont cu acest e-mail, sau parola e greșită (cu încercările rămase).
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'invalid_email');
+  if (!password) throw new HttpError(400, 'password_required');
+  if (!a) {
     await recordFailure(c.env, keys);
-    throw new HttpError(401, 'wrong_credentials');
+    throw new HttpError(404, 'no_staff_account');
   }
+  if (!(await verifyPassword(password, a.password_hash))) await failWrongPassword(c.env, keys);
   await clearFailures(c.env, [keys.ident, ...keys.accounts].filter((x): x is string => !!x));
   return c.json({ token: await createSession(c.env.DB, 'admin', a.id) });
 });
-
-const DUMMY_HASH = 'pbkdf2$100000$00000000000000000000000000000000$' + '0'.repeat(64);
 
 // --- „Am uitat parola” pentru echipă (panou și aplicația echipei) ---
 // Codul pleacă pe e-mailul contului din panou. Codul stă în aceeași tabelă ca la clienți, sub cheia `staff:<id cont>`,
@@ -152,23 +152,17 @@ const DUMMY_HASH = 'pbkdf2$100000$00000000000000000000000000000000$' + '0'.repea
 // ca la clienți, cât e pornită din panou.
 const staffCodeKey = (adminId: string) => `staff:${adminId}`;
 
-// Răspunsul e mereu același, fie că există contul, fie că nu.
+// Răspuns precis: fără cont cu acest e-mail, ori codul n-a putut pleca (cu motivul). Bifa „nu sunt robot” oprește încercările în masă.
 adminRoutes.post('/password/forgot', async (c) => {
   const b = await c.req.json<{ email?: string; captcha?: string }>().catch(() => ({}) as { email?: string; captcha?: string });
   const email = String(b.email ?? '').trim().toLowerCase().slice(0, 200);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'invalid_email');
   await requireCaptcha(c, b.captcha);
   const a = await c.env.DB.prepare('SELECT id, email FROM admins WHERE email = ?').bind(email).first<{ id: string; email: string }>();
-  let devCode: string | undefined;
-  if (a) {
-    try {
-      const r = await issueCode(c, { phone: staffCodeKey(a.id), email: a.email, channel: 'email', lang: c.req.query('lang') ?? 'ro', purpose: 'reset' });
-      devCode = r.code;
-    } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-    }
-  }
-  return c.json({ ok: true, ...(c.env.DEV_OTP === '1' && devCode && { devCode }) });
+  if (!a) throw new HttpError(404, 'no_staff_account');
+  const r = await issueCode(c, { phone: staffCodeKey(a.id), email: a.email, channel: 'email', lang: c.req.query('lang') ?? 'ro', purpose: 'reset' });
+  if (!r.sent) throw new HttpError(400, 'code_not_sent');
+  return c.json({ ok: true, ...(c.env.DEV_OTP === '1' && { devCode: r.code }) });
 });
 
 // Codul + parola nouă: parola se schimbă, contul iese de pe toate dispozitivele și intră direct aici.
@@ -177,7 +171,7 @@ adminRoutes.post('/password/reset', async (c) => {
   const email = String(b.email ?? '').trim().toLowerCase().slice(0, 200);
   validPassword(b.password);
   const a = email ? await c.env.DB.prepare('SELECT id FROM admins WHERE email = ?').bind(email).first<{ id: string }>() : null;
-  if (!a) throw new HttpError(400, 'code_expired');
+  if (!a) throw new HttpError(404, 'no_staff_account');
   const row = await checkCode(c.env, staffCodeKey(a.id), b.code);
   await useCode(c.env, staffCodeKey(a.id), row);
   await c.env.DB.prepare('UPDATE admins SET password_hash = ? WHERE id = ?').bind(await hashPassword(b.password!), a.id).run();

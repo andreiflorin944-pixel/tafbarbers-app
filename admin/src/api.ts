@@ -24,6 +24,8 @@ export class ApiError extends Error {
     public status: number,
     /** Textul primit de la Apple / Google / Expo, când serverul îl trimite mai departe. */
     public detail?: string,
+    /** Amănunte trimise de server lângă cod (ex. `minutes`, `attemptsLeft`, `seconds`), pentru un mesaj precis. */
+    public data: Record<string, unknown> = {},
   ) {
     super(code);
   }
@@ -49,7 +51,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   const json = await res.json().catch(() => null);
   if (res.status === 401 && !path.startsWith('/admin/login') && !path.startsWith('/admin/setup')) onUnauthorized();
-  if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, typeof json?.message === 'string' ? json.message : undefined);
+  if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, typeof json?.message === 'string' ? json.message : undefined, json ?? {});
   return json as T;
 }
 
@@ -61,7 +63,56 @@ const MESSAGES: Record<string, string> = {
   barberly_account_failed: 'Barberly nu a acceptat contul.',
   invalid_key: 'Cheia nu pare corectă.',
   wrong_credentials: 'E-mail sau parolă greșită.',
-  login_locked: 'Prea multe încercări greșite. Așteaptă 15 minute și încearcă din nou.',
+  login_locked: 'Contul e blocat temporar, după prea multe parole greșite. Apasă „Am uitat parola” sau așteaptă.',
+  password_incorrect: 'Parola este greșită.',
+  password_required: 'Scrie parola.',
+  no_staff_account: 'Nu există niciun cont de echipă cu acest e-mail. Verifică adresa sau cere-i proprietarului să-ți facă un cont.',
+  no_account_email: 'Nu există niciun client cu acest e-mail.',
+  no_account_phone: 'Nu există niciun client cu acest număr de telefon.',
+  code_format: 'Codul are 6 cifre. Scrie doar cifrele din e-mail.',
+  code_not_found: 'Acest cod a fost deja folosit sau n-a fost cerut. Cere un cod nou.',
+  code_wait: 'Ți-am trimis deja un cod chiar acum. Verifică e-mailul (și Spam).',
+  code_not_sent: 'Codul nu a putut fi trimis pe e-mail. Încearcă din nou peste puțin.',
+  too_many_codes_today: 'Ai cerut prea multe coduri azi (maxim 10). Încearcă mâine.',
+  unauthorized: 'Nu mai ești în cont (sesiunea a expirat). Intră din nou.',
+  server_error: 'A apărut o problemă pe server. Încearcă din nou peste puțin; dacă se repetă, spune-ne ce ai apăsat.',
+  invalid_json: 'Datele trimise nu s-au putut citi. Reîncarcă pagina și încearcă din nou.',
+  account_blocked: 'Clientul e blocat din panou, deci nu poate intra în aplicație.',
+  booking_not_active: 'Programarea nu mai e activă (e anulată sau încheiată).',
+  booking_started: 'Programarea a început deja.',
+  day_closed: 'Salonul (sau frizerul) nu lucrează în ziua aleasă.',
+  too_far_ahead: 'Data e prea departe în viitor față de cât se poate programa (Setări).',
+  too_late_to_cancel: 'E prea târziu pentru anulare, după regula din Setări.',
+  extra_not_found: 'Serviciul adăugat nu mai e pe programare. Reîncarcă pagina.',
+  invalid_start: 'Ora de început nu e corectă.',
+  service_required: 'Alege serviciul.',
+  debt_not_open: 'Restul de plată a fost deja achitat sau șters.',
+  debt_settled: 'Restul de plată a fost deja achitat: nu se mai poate schimba plata.',
+  invalid_debt: 'Restul de plată trebuie să fie între 0 și prețul programării.',
+  invalid_payment: 'Alege cum s-a plătit.',
+  not_repeatable: 'Se pot repeta doar programările confirmate sau încheiate.',
+  invalid_interval: 'Alege o dată la câte săptămâni (1–4).',
+  invalid_until: 'Data de sfârșit trebuie să fie după prima programare.',
+  ids_required: 'Bifează cel puțin un client.',
+  too_many_ids: 'Prea mulți clienți odată. Fă în mai multe tranșe.',
+  invalid_query: 'Verifică perioada aleasă (sfârșitul după început).',
+  invalid_number: 'Numărul nu e corect.',
+  invalid_action: 'Alege ce se întâmplă la apăsarea bannerului.',
+  invalid_channel: 'Alege canalul (notificare, e-mail sau SMS).',
+  invalid_gift_service: 'Un serviciu cadou din abonament nu mai există. Alege-l din nou.',
+  invalid_kind: 'Alege tipul.',
+  invalid_target: 'Ținta aleasă nu mai există. Reîncarcă pagina.',
+  invalid_active: 'Alege dacă e pornit sau oprit.',
+  invalid_enabled: 'Alege dacă e pornit sau oprit.',
+  out_of_stock: 'Nu mai e destul pe stoc.',
+  product_unavailable: 'Un produs nu mai e disponibil.',
+  order_paid: 'Comanda e deja plătită.',
+  too_many_photos: 'Ai atins numărul maxim de poze. Șterge una ca să pui alta.',
+  slots_available: 'Mai sunt ore libere în ziua aceea: lista de așteptare e doar pentru zile pline.',
+  gift_cards_off: 'Cardurile cadou sunt oprite (Marketing → Automatizări → Card cadou).',
+  invalid_minutes: 'Alege câte minute întârzie.',
+  empty_message: 'Scrie un mesaj.',
+  invalid_rating: 'Nota trebuie să fie între 1 și 5.',
   forbidden: 'Cheia de configurare nu e corectă.',
   already_set_up: 'Contul de administrator există deja. Intră cu e-mailul și parola.',
   password_too_short: 'Parola trebuie să aibă cel puțin 10 caractere.',
@@ -70,10 +121,10 @@ const MESSAGES: Record<string, string> = {
   client_exists: 'Există deja un client cu acest număr de telefon. Caută-l în listă.',
   client_deleted: 'Clientul cu acest număr și-a șters contul.',
   email_taken: 'Există deja un cont cu acest e-mail.',
-  wrong_code: 'Codul nu e corect.',
-  code_expired: 'Codul a expirat sau nu mai e valabil. Cere un cod nou.',
-  too_many_attempts: 'Prea multe coduri greșite. Încearcă din nou peste o oră.',
-  too_many_requests: 'Ai cerut un cod de curând. Mai încearcă peste un minut.',
+  wrong_code: 'Codul este greșit. Verifică cifrele din e-mail.',
+  code_expired: 'Codul a expirat (e valabil 10 minute). Cere un cod nou.',
+  too_many_attempts: 'Ai greșit codul de prea multe ori.',
+  too_many_requests: 'Prea multe cereri de pe această rețea. Așteaptă puțin și încearcă din nou.',
   slot_unavailable: 'Ora nu mai e liberă la frizerul ales.',
   walkin_pay_now: 'Clientul fără programare n-are cont: se încasează pe loc (numerar, card sau card cadou), fără abonament, bonus sau rest de plată.',
   criteria_required: 'Alege cel puțin un criteriu.',
@@ -271,8 +322,27 @@ const MESSAGES: Record<string, string> = {
   invalid_count: 'Poți genera între 1 și 500 de coduri odată.',
   invalid_uses: 'Folosiri pe cod: un număr de la 1 în sus, sau gol pentru nelimitat.',
 };
-export const errorText = (e: unknown) =>
-  e instanceof ApiError ? (e.detail ?? MESSAGES[e.code] ?? `Eroare: ${e.code}`) : 'A apărut o problemă.';
+const pos = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
+
+/** Propozițiile în plus din amănuntele erorii: câte încercări mai sunt, peste câte minute / secunde se poate încerca. */
+function errorDetails(d: Record<string, unknown>): string {
+  const out: string[] = [];
+  const left = pos(d.attemptsLeft);
+  if (left) out.push(left === 1 ? 'Mai ai o singură încercare.' : `Mai ai ${left} încercări.`);
+  const min = pos(d.minutes);
+  if (min) out.push(min === 1 ? 'Poți încerca din nou peste un minut.' : `Poți încerca din nou peste ${min} minute.`);
+  const sec = pos(d.seconds);
+  if (sec) out.push(`Poți cere alt cod peste ${sec} secunde.`);
+  return out.join(' ');
+}
+
+/** Mesajul exact pentru o eroare: textul de la Apple / Google / Expo, ori mesajul codului + amănuntele (minute, încercări). */
+export const errorText = (e: unknown) => {
+  if (!(e instanceof ApiError)) return 'A apărut o problemă.';
+  if (e.detail) return e.detail;
+  const base = MESSAGES[e.code] ?? `A apărut o problemă (cod: ${e.code}). Dacă se repetă, trimite-ne codul.`;
+  return [base, errorDetails(e.data)].filter(Boolean).join(' ');
+};
 
 /** Micșorează poza în browser (max `maxPx` pe latura mare) și o urcă. Întoarce adresa ei. */
 export async function uploadImage(file: File, opts: { maxPx?: number; keepAlpha?: boolean; path?: string } = {}): Promise<string> {

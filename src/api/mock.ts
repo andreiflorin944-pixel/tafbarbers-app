@@ -112,7 +112,7 @@ export const mockApi: BookingApi = {
   async passwordLogin({ identifier, password }) {
     const id = identifier.trim().toLowerCase();
     const u = [...users.values()].find((x) => x.phone === id.replace(/\s/g, '') || (x.email ?? '').toLowerCase() === id);
-    if (!u || passwords.get(u.id) !== password) throw new ApiError('wrong_credentials', 401);
+    if (!u || passwords.get(u.id) !== password) throw new ApiError(u ? 'password_incorrect' : 'no_account_email', u ? 401 : 404);
     return delay({ token: u.id });
   },
   forgotPassword: () => delay({ ok: true as const }),

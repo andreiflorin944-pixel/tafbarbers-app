@@ -47,15 +47,15 @@ ok(row?.email === newEmail && row?.name === 'Frizer Nou', 'e-mailul nou apare î
 r = await req('GET', '/admin/me', null, bt);
 ok(r.status === 200 && r.body.email === newEmail, 'sesiunea frizerului rămâne deschisă');
 r = await req('POST', '/admin/login', { email: oldEmail, password: 'parola-veche-1' });
-ok(r.status === 401, 'e-mailul vechi nu mai merge la intrare');
+ok(r.status === 404 && r.body.error === 'no_staff_account', 'e-mailul vechi nu mai merge la intrare');
 r = await req('POST', '/admin/login', { email: newEmail, password: 'parola-veche-1' });
 ok(r.status === 200, 'intră cu e-mailul nou și aceeași parolă');
 r = await req('POST', '/admin/password/reset', { email: newEmail, code: oldCode, password: 'parola-noua-12' });
-ok(r.status === 400 && r.body.error === 'code_expired', 'codul trimis pe adresa veche nu mai merge');
+ok(r.status === 400 && ['code_expired', 'code_not_found'].includes(r.body.error), 'codul trimis pe adresa veche nu mai merge');
 
 // „Am uitat parola” pe adresa nouă.
 r = await req('POST', '/admin/password/forgot', { email: 'nimeni@nicaieri.ro' }, null, ip());
-ok(r.status === 200 && !r.body.devCode, 'adresă necunoscută: același răspuns, fără cod');
+ok(r.status === 404 && r.body.error === 'no_staff_account' && !r.body.devCode, 'adresă necunoscută: frizerul află că nu există cont, fără cod');
 r = await req('POST', '/admin/password/forgot', { email: newEmail }, null, ip());
 const code = r.body.devCode;
 ok(r.status === 200 && !!code, 'cod trimis pe e-mailul nou');

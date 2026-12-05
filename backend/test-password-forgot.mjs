@@ -26,14 +26,14 @@ r = await req('POST', '/auth/verify', { phone, code: r.body.devCode, name: 'Ion'
 ok(!!r.body.token, 'cont făcut');
 
 r = await req('POST', '/auth/password/forgot', { identifier: '0799' + rnd() }, null, ip());
-ok(r.status === 404 && r.body.error === 'no_account', 'număr fără cont: clientul află');
+ok(r.status === 404 && r.body.error === 'no_account_phone', 'număr fără cont: clientul află');
 
 r = await req('POST', '/auth/password/forgot', { identifier: phone }, null, ip());
 ok(r.status === 200 && r.body.channel === 'both' && /^\+40\d\d\*{5}\d\d \+ io\*\*\*@test\.ro$/.test(r.body.sentTo) && !!r.body.devCode, `telefon scris: cod prin SMS și pe e-mail (${r.body.sentTo})`);
 const code1 = r.body.devCode;
 
 r = await req('POST', '/auth/password/forgot', { identifier: email }, null, ip());
-ok(r.status === 429 && r.body.error === 'too_many_requests', 'cerut iar imediat: clientul află să aștepte (nu mai tace)');
+ok(r.status === 429 && r.body.error === 'code_wait' && r.body.seconds > 0 && r.body.seconds <= 45, `cerut iar imediat: clientul află câte secunde să aștepte (${r.body.seconds})`);
 
 r = await req('POST', '/auth/password/reset', { identifier: phone, code: code1, password: 'parola-noua-1' }, null, ip());
 ok(r.status === 200 && !!r.body.token, 'codul din SMS pune parola');

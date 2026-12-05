@@ -81,6 +81,41 @@ export async function isLocked(env: Env, keys: string[]): Promise<boolean> {
 
 export const lockedAny = (env: Env, k: LoginKeys) => isLocked(env, all(k));
 
+/** Câte minute mai ține blocarea (0 = nu e blocat). */
+export async function lockedMinutes(env: Env, k: LoginKeys): Promise<number> {
+  const keys = all(k);
+  if (!keys.length) return 0;
+  const r = await env.DB.prepare(`SELECT max(locked_until) AS u FROM login_failures WHERE key IN (${keys.map(() => '?').join(',')}) AND locked_until > ?`)
+    .bind(...keys, iso(new Date()))
+    .first<{ u: string | null }>();
+  return r?.u ? Math.max(1, Math.ceil((Date.parse(r.u) - Date.now()) / 60_000)) : 0;
+}
+
+/** Intrare blocată: eroarea spune și peste câte minute se poate încerca din nou. */
+export async function throwIfLocked(env: Env, k: LoginKeys) {
+  const minutes = await lockedMinutes(env, k);
+  if (minutes) throw new HttpError(429, 'login_locked', undefined, { minutes });
+}
+
+/**
+ * Parolă greșită: greșeala se numără, iar eroarea spune câte încercări mai are omul înainte de blocare
+ * (sau că tocmai s-a blocat, și pentru cât timp).
+ */
+export async function failWrongPassword(env: Env, k: LoginKeys): Promise<never> {
+  await recordFailure(env, k);
+  const minutes = await lockedMinutes(env, k);
+  if (minutes) throw new HttpError(429, 'login_locked', undefined, { minutes });
+  const keys = [k.ident, ...k.accounts].filter((x): x is string => !!x);
+  let attemptsLeft = ACCOUNT_MAX_FAILS;
+  if (keys.length) {
+    const r = await env.DB.prepare(`SELECT max(fails) AS n FROM login_failures WHERE key IN (${keys.map(() => '?').join(',')})`)
+      .bind(...keys)
+      .first<{ n: number | null }>();
+    attemptsLeft = Math.max(1, ACCOUNT_MAX_FAILS - (r?.n ?? 0));
+  }
+  throw new HttpError(401, 'password_incorrect', undefined, { attemptsLeft });
+}
+
 /** O greșeală în plus pe fiecare cheie; la a N-a greșeală din fereastră cheia se blochează 15 minute. */
 export async function recordFailure(env: Env, k: LoginKeys) {
   const now = Date.now();
