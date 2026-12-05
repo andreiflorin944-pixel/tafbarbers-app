@@ -513,7 +513,7 @@ function Login({ onIn }: { onIn: (m: Me) => void }) {
         setCode('');
         setPassword('');
         setMode('reset');
-        setInfo(`Dacă există un cont cu ${email.trim()}, am trimis acolo un cod de 6 cifre. Uită-te și în Spam.`);
+        setInfo(`Am trimis un cod de 6 cifre pe ${email.trim()}. Uită-te și în Spam.`);
       });
       return;
     }

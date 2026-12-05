@@ -42,7 +42,7 @@ export interface BookingApi {
   /** Logare cu Apple / Google: intră direct dacă contul e legat, altfel cere telefonul (tichet pentru completare). */
   socialSignIn(input: { provider: 'apple' | 'google'; idToken: string; nonce?: string; name?: string }): Promise<{ token?: string; needsPhone?: boolean; ticket?: string; email?: string | null; name?: string }>;
   socialComplete(input: { ticket: string; phone: string; name: string; lang: string; acceptTerms: boolean; marketing?: boolean; birthDate?: string; ref?: string; qr?: string } & Partial<LegalSignature>): Promise<{ token: string; referral?: ReferralResult }>;
-  /** Intrarea cu e-mail (sau telefon) și parolă. Date greșite: mereu `wrong_credentials`; prea multe greșeli: `login_locked`. */
+  /** Intrarea cu e-mail (sau telefon) și parolă. Erori precise: `no_account_email` / `no_account_phone`, `no_password`, `password_incorrect` (cu `attemptsLeft`), `login_locked` (cu `minutes`). */
   passwordLogin(input: { identifier: string; password: string }): Promise<{ token: string }>;
   /** „Am uitat parola”: codul pleacă pe e-mailul contului, dacă există contul (răspunsul e mereu la fel). */
   forgotPassword(input: { identifier: string; captcha?: string }, lang: string): Promise<{ ok: true; devCode?: string; channel?: 'email' | 'sms' | 'both'; sentTo?: string }>;
@@ -154,6 +154,8 @@ export class ApiError extends Error {
   constructor(
     public code: string,
     public status: number,
+    /** Amănunte trimise de server lângă cod (ex. `minutes`, `attemptsLeft`, `seconds`), pentru un mesaj precis. */
+    public data: Record<string, unknown> = {},
   ) {
     super(code);
   }

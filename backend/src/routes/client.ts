@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { hashPassword, newId, normalizePhone, requireClient, sha256, tokenFrom, verifyPassword } from '../auth';
-import { clearFailures, lockedAny, loginKeys, recordFailure, validClientPassword } from '../clientPassword';
+import { clearFailures, lockedMinutes, loginKeys, recordFailure, throwIfLocked, validClientPassword } from '../clientPassword';
 import { checkCode, issueCode, useCode } from '../otp';
 import { createGiftCard, getAutomations, giftCard, sendNearby, type GiftCardRow } from '../growth';
 import { activeSeason, seasonTexts } from '../seasonCampaign';
@@ -476,9 +476,11 @@ clientRoutes.post('/me/password', async (c) => {
   const keys = await loginKeys(c, null, [id]);
   if (me.password_hash) {
     if (typeof b.current === 'string' && b.current) {
-      if (await lockedAny(c.env, keys)) throw new HttpError(429, 'login_locked');
+      await throwIfLocked(c.env, keys);
       if (b.current.length > 200 || !(await verifyPassword(b.current, me.password_hash))) {
         await recordFailure(c.env, keys);
+        const minutes = await lockedMinutes(c.env, keys);
+        if (minutes) throw new HttpError(429, 'login_locked', undefined, { minutes });
         throw new HttpError(400, 'wrong_password');
       }
     } else if (typeof b.code === 'string' && b.code) {

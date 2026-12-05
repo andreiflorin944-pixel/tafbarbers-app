@@ -103,8 +103,22 @@ const T = {
     cancelled: 'Plata a fost anulată și nu s-a luat niciun ban. Poți încerca din nou.',
     loginFirst: 'Intră în cont ca să continui. Durează un minut.',
     err: 'A apărut o problemă. Încearcă din nou.',
+    unknownErr: 'A apărut o problemă (cod: {t}). Încearcă din nou, iar dacă se repetă, sună la salon și spune codul.',
+    triesLeft: 'Mai ai {t} încercări.',
+    triesLeft1: 'Mai ai o singură încercare.',
+    mins: 'Poți încerca din nou peste {t} minute.',
+    mins1: 'Poți încerca din nou peste un minut.',
+    secs: 'Poți cere alt cod peste {t} secunde.',
     E: {
-      wrong_code: 'Codul nu e corect.',
+      wrong_code: 'Codul este greșit. Verifică cifrele din mesaj.',
+      code_format: 'Codul are 6 cifre. Scrie doar cifrele din mesaj.',
+      code_not_found: 'Acest cod a fost deja folosit. Cere altul.',
+      code_wait: 'Ți-am trimis deja un cod chiar acum. Verifică mesajele.',
+      too_many_codes_today: 'Ai cerut prea multe coduri azi (maxim 10). Încearcă mâine sau sună la salon.',
+      too_many_attempts: 'Ai greșit codul de prea multe ori.',
+      code_not_sent: 'Codul nu a putut fi trimis. Încearcă din nou peste puțin sau sună la salon.',
+      sms_code_off: 'Codul se trimite doar pe e-mail. Scrie adresa ta de e-mail.',
+      country_not_supported: 'Pentru numere din această țară codul vine doar pe e-mail.',
       code_expired: 'Codul a expirat. Cere altul.',
       invalid_phone: 'Numărul de telefon nu pare corect.',
       invalid_email: 'E-mailul nu pare corect.',
@@ -112,7 +126,7 @@ const T = {
       email_not_on_account: 'Contul nu are e-mail. Alege codul prin SMS sau sună la salon.',
       email_in_use: 'E-mailul e deja folosit de alt cont.',
       email_required: 'Scrie adresa de e-mail.',
-      too_many_requests: 'Prea multe încercări. Mai încearcă peste un minut.',
+      too_many_requests: 'Prea multe cereri de pe această rețea. Așteaptă puțin și încearcă din nou.',
       account_blocked: 'Contul nu mai poate cumpăra online. Sună la salon.',
       captcha_required: 'Confirmă că nu ești robot.',
       captcha_failed: 'Confirmă din nou că nu ești robot.',
@@ -199,8 +213,22 @@ const T = {
     cancelled: 'The payment was cancelled and you were not charged. You can try again.',
     loginFirst: 'Sign in to continue. It takes a minute.',
     err: 'Something went wrong. Please try again.',
+    unknownErr: 'Something went wrong (code: {t}). Try again, and if it happens again, call the shop and tell them the code.',
+    triesLeft: 'You have {t} attempts left.',
+    triesLeft1: 'You have 1 attempt left.',
+    mins: 'You can try again in {t} minutes.',
+    mins1: 'You can try again in 1 minute.',
+    secs: 'You can ask for another code in {t} seconds.',
     E: {
-      wrong_code: 'The code is not correct.',
+      wrong_code: 'The code is wrong. Check the digits in the message.',
+      code_format: 'The code has 6 digits. Type only the digits from the message.',
+      code_not_found: 'This code was already used. Ask for a new one.',
+      code_wait: 'We just sent you a code. Check your messages.',
+      too_many_codes_today: 'You asked for too many codes today (max 10). Try tomorrow or call the shop.',
+      too_many_attempts: 'You entered a wrong code too many times.',
+      code_not_sent: 'The code could not be sent. Try again shortly or call the shop.',
+      sms_code_off: 'The code is sent by e-mail only. Enter your e-mail address.',
+      country_not_supported: 'For numbers from this country the code comes by e-mail only.',
       code_expired: 'The code expired. Ask for a new one.',
       invalid_phone: 'The phone number does not look right.',
       invalid_email: 'The email does not look right.',
@@ -208,7 +236,7 @@ const T = {
       email_not_on_account: 'The account has no email. Use the SMS code or call the shop.',
       email_in_use: 'This email is already used by another account.',
       email_required: 'Type your email address.',
-      too_many_requests: 'Too many tries. Try again in a minute.',
+      too_many_requests: 'Too many requests from this network. Wait a little and try again.',
       account_blocked: 'This account can no longer buy online. Please call the shop.',
       captcha_required: 'Confirm you are not a robot.',
       captcha_failed: 'Confirm again you are not a robot.',
@@ -288,8 +316,10 @@ function t(k,v){var s=L[k];return v!=null?String(s).replace('{t}',v):s}
 function lei(n){return(Math.round(n*100)/100).toString().replace('.',',')+' lei'}
 function day(iso){try{return new Date(iso).toLocaleDateString(C.lang==='ro'?'ro-RO':'en-GB',{day:'numeric',month:'long',year:'numeric'})}catch(x){return iso.slice(0,10)}}
 function $(i){return document.getElementById(i)}
-function api(m,p,b){var h={'content-type':'application/json'};if(tok)h.authorization='Bearer '+tok;return fetch('/v1'+p+(p.indexOf('?')>=0?'&':'?')+'lang='+C.lang,{method:m,headers:h,body:b?JSON.stringify(b):undefined}).then(function(r){return r.json().catch(function(){return null}).then(function(j){if(r.status===401&&tok){logout(true)}if(!r.ok)throw new Error((j&&j.error)||'server_error');return j})})}
-function msg(id,x){var el=$(id);if(el)el.textContent=x?(L.E[x.message||x]||L.err):''}
+function api(m,p,b){var h={'content-type':'application/json'};if(tok)h.authorization='Bearer '+tok;return fetch('/v1'+p+(p.indexOf('?')>=0?'&':'?')+'lang='+C.lang,{method:m,headers:h,body:b?JSON.stringify(b):undefined}).then(function(r){return r.json().catch(function(){return null}).then(function(j){if(r.status===401&&tok){logout(true)}if(!r.ok){var x=new Error((j&&j.error)||'server_error');x.data=j||{};throw x}return j})})}
+// Mesajul exact al erorii + câte încercări mai sunt / peste câte minute sau secunde se poate încerca; cod necunoscut: îl arătăm.
+function errText(x){var c=x.message||x,d=x.data||{},m=L.E[c]||(typeof c==='string'&&c!=='server_error'&&/^[a-z_]+$/.test(c)?t('unknownErr',c):L.err);var a=[];if(d.attemptsLeft>0)a.push(d.attemptsLeft===1?L.triesLeft1:t('triesLeft',d.attemptsLeft));if(d.minutes>0)a.push(d.minutes===1?L.mins1:t('mins',d.minutes));if(d.seconds>0)a.push(t('secs',d.seconds));return [m].concat(a).join(' ')}
+function msg(id,x){var el=$(id);if(el)el.textContent=x?errText(x):''}
 function setTok(v){tok=v;try{v?localStorage.setItem('taf-token',v):localStorage.removeItem('taf-token')}catch(x){}}
 function logout(silent){setTok(null);me=null;data.mine=null;if(!silent)render()}
 function loadMe(){if(!tok)return Promise.resolve(null);return api('GET','/me').then(function(m){me=m;return m},function(){me=null;return null})}

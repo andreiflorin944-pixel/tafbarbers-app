@@ -111,6 +111,8 @@ export class HttpError extends Error {
     public status: 400 | 401 | 403 | 404 | 409 | 429 | 500,
     public code: string,
     message?: string,
+    /** Amănunte pentru mesajul arătat omului (ex. `minutes` până se deblochează, `attemptsLeft`, `seconds`). */
+    public extra?: Record<string, string | number>,
   ) {
     super(message ?? code);
   }
