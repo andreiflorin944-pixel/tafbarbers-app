@@ -44,6 +44,9 @@ export async function notifyStaff(
     const parts = [b.clientName?.trim() || 'Client', ev === 'extra' && opts.extraName ? `+ ${opts.extraName} (${svc})` : svc, `cu ${b.barberName ?? ''}`.trim(), when];
     if (ev === 'moved' && opts.fromStart && opts.fromStart !== b.start) parts.push(`(era ${formatLocal(tz, opts.fromStart, 'ro')})`);
     let body = parts.filter((p) => p && p !== 'cu').join(' · ');
+    // Comentariul lăsat de client la programare (ex. „vin cu fiul meu”) apare și în anunț, pe rândul de jos.
+    const clientNote = (ev === 'new' || ev === 'request') && b.source !== 'admin' ? (b.note ?? '').replace(/\s+/g, ' ').trim() : '';
+    if (clientNote) body += `\n💬 ${clientNote.slice(0, 160)}`;
     let title = TITLES[ev];
     if (ev === 'late') {
       // Mesajul clientului e primul lucru din notificare, ca un SMS: „Întârzii 10 min · Sunt în trafic”.

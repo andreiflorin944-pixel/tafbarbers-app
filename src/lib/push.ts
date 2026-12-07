@@ -91,7 +91,13 @@ export function pushTarget(data: Record<string, unknown> | undefined): { url?: s
   // Amintirea cu taskuri (începutul și sfârșitul programului): lista de notițe a frizerului.
   if (data.staff && data.screen === 'notes') return { route: { pathname: '/staff/notes' } };
   // Anunț pentru echipă: calendarul, în ziua programării.
-  if (data.staff) return { route: { pathname: '/staff/calendar', params: typeof data.day === 'string' ? { day: data.day } : {} } };
+  // Anunț pentru echipă: calendarul în ziua programării, cu programarea deschisă (ex. mesajul „Întârzii 10 min”).
+  if (data.staff) {
+    const params: Record<string, string> = {};
+    if (typeof data.day === 'string') params.day = data.day;
+    if (typeof data.bookingId === 'string') params.open = data.bookingId;
+    return { route: { pathname: '/staff/calendar', params } };
+  }
   if (data.bookingId) return { route: { pathname: '/bookings' } };
   if (data.orderId) return { route: { pathname: '/shop/orders' } };
   switch (data.screen) {

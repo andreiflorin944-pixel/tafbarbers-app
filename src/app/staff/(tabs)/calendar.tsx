@@ -43,7 +43,7 @@ const hm = (m: number) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 type Range = { start: number; end: number };
 
 export default function StaffCalendar() {
-  const params = useLocalSearchParams<{ day?: string }>();
+  const params = useLocalSearchParams<{ day?: string; open?: string }>();
   const { staff, staffToken } = useStaff();
   const { t } = useT();
   const { business } = useApp();
@@ -76,6 +76,18 @@ export default function StaffCalendar() {
   useEffect(() => {
     if (params.day) setDay(params.day);
   }, [params.day]);
+
+  // Atingerea unei notificări (programare nouă, mesajul clientului, mutare): se deschide chiar programarea,
+  // iar dacă e la alt frizer decât cel afișat, calendarul trece pe „Toți”.
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!params.open || opened.current === params.open || !bookings) return;
+    const b = bookings.find((x) => x.id === params.open);
+    if (!b) return;
+    opened.current = params.open;
+    if (canAll && sel !== 'all' && sel !== b.barberId) setSel('all');
+    setOpen(b);
+  }, [params.open, bookings]);
 
   // Ziua aleasă rămâne la vedere în bandă.
   useEffect(() => {
