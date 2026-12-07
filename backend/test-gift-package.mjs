@@ -69,7 +69,7 @@ const w = await webhook({ type: 'checkout.session.completed', data: { object: { 
 const wb = await w.json().catch(() => null);
 ok(wb?.result === 'gift_paid', `webhook accepts 129,99 (${wb?.result})`);
 page = await (await fetch(s.form.success_url.replace(/^https?:\/\/[^/]+/, H))).text();
-ok(page.includes('Experiența TAF') && page.includes('valoare 180 lei') && page.includes('masaj capilar') && !page.includes('129'), 'voucher: package, value 180, no paid price');
+ok(page.includes('Experiența TAF') && !page.includes('180 lei') && page.includes('masaj capilar') && !page.includes('129') && !page.includes('149'), 'voucher: package, no price at all');
 ok(page.includes('Descarcă cadoul (PDF)') && page.includes('/cadou-pdf/fata.jpg'), 'voucher page: gift front/back + PDF button');
 const pdfUrl = page.match(/href="([^"]*\/cadou\/pdf\?[^"]+)"/)?.[1]?.replace(/&amp;|&#38;/g, '&');
 const pr = pdfUrl ? await fetch(pdfUrl.replace(/^https?:\/\/[^/]+/, H)) : null;
