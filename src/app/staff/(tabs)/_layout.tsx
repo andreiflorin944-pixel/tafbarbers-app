@@ -16,10 +16,10 @@ const icon = (name: IconName) => ({ color, size }: { color: ColorValue; size: nu
 );
 
 export default function StaffTabs() {
-  const { staff, staffReady } = useStaff();
+  const { staff, staffReady, staffPending } = useStaff();
   const { t } = useT();
   const insets = useSafeAreaInsets();
-  if (!staffReady)
+  if (!staffReady || staffPending)
     return (
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <ActivityIndicator color={colors.gold} style={{ marginTop: 120 }} />

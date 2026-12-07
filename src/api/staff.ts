@@ -182,9 +182,12 @@ export const staffApi = {
   // Blocuri în program: pauză de masă, liber, educațional, altceva, doar membri TAF Club.
   listBlocks: (t: string) => call<StaffBlock[]>('GET', '/admin/blocks', t),
   blockOccurrences: (t: string, from: string, to: string) =>
-    call<Array<{ blockId: string; barberId: string | null; kind: BlockKind; label: string; customLabel?: string; start: string; end: string }>>('GET', `/admin/blocks/occurrences?from=${from}&to=${to}`, t),
+    call<Array<{ blockId: string; barberId: string | null; kind: BlockKind; label: string; customLabel?: string; repeat: boolean; day: string; start: string; end: string }>>('GET', `/admin/blocks/occurrences?from=${from}&to=${to}`, t),
   addBlock: (t: string, body: StaffBlockInput) => call<{ block: StaffBlock; conflicts: number }>('POST', '/admin/blocks', t, body),
   deleteBlock: (t: string, id: string) => call('DELETE', `/admin/blocks/${encodeURIComponent(id)}`, t),
+  /** Șterge doar o zi dintr-un bloc care se repetă și/sau doar la un frizer (ca în panou). */
+  removeBlockPart: (t: string, id: string, body: { day?: string | null; barberId?: string | null }) =>
+    call<{ ok: true }>('POST', `/admin/blocks/${encodeURIComponent(id)}/remove`, t, body),
   barbers: (t: string) => call<StaffBarber[]>('GET', '/admin/barbers', t),
   clients: (t: string, q: string) => call<StaffClient[]>('GET', `/admin/clients?q=${encodeURIComponent(q)}`, t),
   /** Client nou din „Programare nouă” (butonul „+”). Nu i se trimite niciun mesaj. */

@@ -19,10 +19,14 @@ import { setAnalyticsConsent, useAnalytics } from '@/lib/analytics';
 // Un singur loc de cont. Fără cont: alegi Client (rezervări) sau Echipă (proprietar / frizeri).
 // Clientul în cont vede doar contul lui (fără nicio intrare pentru echipă).
 export default function Account() {
-  const { staff } = useStaff();
+  const { staff, staffPending } = useStaff();
   const { user } = useApp();
   const { t } = useT();
-  const [tab, setTab] = useState(staff ? 1 : 0);
+  const [tab, setTab] = useState(staff || staffPending ? 1 : 0);
+  // Contul de echipă se citește în fundal la pornire: când apare, arătăm direct „Echipă”, nu ecranul de intrare pentru clienți.
+  useEffect(() => {
+    if (staff || staffPending) setTab(1);
+  }, [!!staff, staffPending]);
   if (user) {
     return (
       <Screen tab>
@@ -41,8 +45,9 @@ export default function Account() {
 }
 
 function StaffAccount() {
-  const { staff, staffSignOut } = useStaff();
+  const { staff, staffSignOut, staffPending } = useStaff();
   const { t } = useT();
+  if (!staff && staffPending) return <ActivityIndicator color={colors.gold} style={{ marginTop: space.xl }} />;
   if (!staff) {
     return (
       <>
@@ -69,7 +74,7 @@ function StaffAccount() {
         <Text style={styles.muted}>{staff.owner ? t('account.owner') : t('account.barberRights', { rights: rights.join(', ') })}</Text>
       </Card>
       <View style={{ marginTop: space.md, gap: space.sm }}>
-        <Button title={t('account.openAgenda')} onPress={() => router.push('/staff')} />
+        <Button title={t('account.openAgenda')} onPress={() => router.push('/staff/calendar')} />
         <Button title={t('account.staffSignOut')} variant="ghost" onPress={staffSignOut} />
       </View>
     </>

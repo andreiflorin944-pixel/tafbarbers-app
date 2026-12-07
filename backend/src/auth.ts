@@ -66,6 +66,8 @@ export function timingSafeEqual(a: string, b: string): boolean {
 const DAY = 86_400_000;
 /** Clientul rămâne în cont 180 de zile de la ultima folosire a aplicației (sesiunea se prelungește singură, vezi `touch`). */
 export const CLIENT_SESSION_DAYS = 180;
+/** Echipa (panou și aplicație) rămâne în cont 30 de zile de la ultima folosire: cine lucrează zilnic nu mai e scos afară. */
+export const ADMIN_SESSION_DAYS = 30;
 
 export async function createSession(db: D1Database, kind: 'client' | 'admin', subjectId: string): Promise<string> {
   // Clientul blocat din panou nu mai intră în cont, pe nicio cale (cod, parolă, Google/Apple).
@@ -73,7 +75,7 @@ export async function createSession(db: D1Database, kind: 'client' | 'admin', su
     throw new HttpError(403, 'account_blocked');
   }
   const token = randomToken();
-  const ttl = kind === 'client' ? CLIENT_SESSION_DAYS * DAY : 14 * DAY;
+  const ttl = (kind === 'client' ? CLIENT_SESSION_DAYS : ADMIN_SESSION_DAYS) * DAY;
   await db
     .prepare('INSERT INTO sessions (token_hash, kind, subject_id, expires_at) VALUES (?, ?, ?, ?)')
     .bind(await sha256(token), kind, subjectId, iso(new Date(Date.now() + ttl)))
@@ -91,14 +93,15 @@ function bearer(c: Context): string | null {
 }
 
 /**
- * Sesiunea clientului alunecă: la folosire, expirarea se mută din nou la 180 de zile de acum
- * (cel mult o scriere pe zi pe sesiune). Sesiunile echipei rămân fixe, de 14 zile.
+ * Sesiunea alunecă: la folosire, expirarea se mută din nou la 180 de zile (client) sau 30 de zile (echipă) de acum
+ * (cel mult o scriere pe zi pe sesiune).
  */
 async function touch(db: D1Database, tokenHash: string, kind: string, expiresAt: string) {
-  if (kind !== 'client') return;
+  const days = kind === 'client' ? CLIENT_SESSION_DAYS : kind === 'admin' ? ADMIN_SESSION_DAYS : 0;
+  if (!days) return;
   const now = Date.now();
-  if (Date.parse(expiresAt) > now + (CLIENT_SESSION_DAYS - 1) * DAY) return;
-  await db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').bind(iso(new Date(now + CLIENT_SESSION_DAYS * DAY)), tokenHash).run();
+  if (Date.parse(expiresAt) > now + (days - 1) * DAY) return;
+  await db.prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ?').bind(iso(new Date(now + days * DAY)), tokenHash).run();
 }
 
 async function lookup(c: Context<AppEnv>, kind: 'client' | 'admin') {
