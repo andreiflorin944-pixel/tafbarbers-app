@@ -25,26 +25,33 @@ const off = (p: Pick<Promo, 'kind' | 'value'>) => (p.kind === 'percent' ? `−${
 const day = (d: string) => d.split('-').reverse().join('.');
 const siteBase = () => `${location.protocol}//${location.host.replace(/^panou\./, 'app.')}`;
 
+type SeasonInfo = { enabled: boolean; target: string; amount: number | null; packageName: string; packageItems: string; packagePrice: number | null };
+
 export function GiftPromosPage({ me }: { me: Me }) {
   const list = useLoad(() => api<Promo[]>('GET', '/admin/gift-promos'));
   // Pachetul de sezon (ex. Experiența TAF, 180 → 149,99 lei): apare pe voucherele de reducere printate.
-  const season = useLoad(() => api<{ enabled: boolean; target: string; amount: number | null; packageName: string; packageItems: string; packagePrice: number | null }>('GET', '/admin/season-campaign'));
+  const season = useLoad(() => api<SeasonInfo>('GET', '/admin/season-campaign'));
   const biz = useLoad(() => api<{ name: string }>('GET', '/admin/settings').catch(() => ({ name: 'TAF Barbers' })));
   const [printing, setPrinting] = useState<string | null>(null);
   const print = (m: VoucherModel, items: Promo[]) => {
-    const s = season.data;
-    const pkg = s && s.target === 'gift_card' && s.packagePrice && s.amount ? s : null;
     const exp = items.map((p) => p.expiresDay).filter(Boolean).sort()[0] ?? null;
     const ok = items.filter((p) => p.state === 'ok');
-    printPromoVouchers(m, ok.length ? ok : items, {
-      shop: biz.data?.name || 'TAF Barbers',
-      site: siteBase(),
-      packageName: pkg?.packageName || null,
-      packageItems: pkg ? pkg.packageItems.split(',').map((x) => x.trim()).filter(Boolean) : [],
-      packageValue: pkg?.amount ?? null,
-      packagePrice: pkg?.packagePrice ?? null,
-      expires: exp ? day(exp) : null,
-    }).then((opened) => {
+    // Pachetul și prețurile se citesc proaspăt din Campanie de sezon la fiecare printare (nu din pagina deschisă mai demult).
+    const info = api<SeasonInfo>('GET', '/admin/season-campaign')
+      .catch(() => season.data ?? null)
+      .then((s) => {
+        const pkg = s && s.packagePrice && s.amount ? s : null;
+        return {
+          shop: biz.data?.name || 'TAF Barbers',
+          site: siteBase(),
+          packageName: pkg?.packageName || null,
+          packageItems: pkg ? pkg.packageItems.split(',').map((x) => x.trim()).filter(Boolean) : [],
+          packageValue: pkg?.amount ?? null,
+          packagePrice: pkg?.packagePrice ?? null,
+          expires: exp ? day(exp) : null,
+        };
+      });
+    printPromoVouchers(m, ok.length ? ok : items, info).then((opened) => {
       if (!opened) alert('Browserul a blocat fereastra. Permite ferestrele pop-up pentru panou și încearcă din nou.');
     });
   };

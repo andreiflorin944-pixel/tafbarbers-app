@@ -285,7 +285,7 @@ function GiftRow({ g, from, to, onCancel, onPay, shop }: { g: GiftCard; from?: s
   const until = g.expiresAt ? t('common.until', { date: formatDate(new Date(g.expiresAt)) }) : '';
   const share = () =>
     Share.share({
-      message: `${t('gift.shareMsg', { shop: shop ?? 'TAF Barbers', amount: g.amount })}${to ? t('gift.shareFor', { name: to }) : ''}. ${t('gift.shareCode', { code: g.code ?? '' })}${until ? `, ${until}` : ''}.`,
+      message: `${g.packageName ? `${g.packageName} · ${shop ?? 'TAF Barbers'}` : t('gift.shareMsg', { shop: shop ?? 'TAF Barbers', amount: g.amount })}${to ? t('gift.shareFor', { name: to }) : ''}. ${t('gift.shareCode', { code: g.code ?? '' })}${until ? `, ${until}` : ''}.`,
     });
   return (
     <Card style={{ gap: 4, borderColor: g.status === 'active' ? colors.gold : colors.border }}>

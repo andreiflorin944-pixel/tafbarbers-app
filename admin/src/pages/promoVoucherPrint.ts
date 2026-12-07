@@ -157,10 +157,18 @@ ${i.expires ? `<div class="exp">Valabil până pe ${esc(i.expires)}.</div>` : '<
 }
 
 /** Deschide fereastra de printare. Fereastra se deschide înainte de calcule, ca browserul să nu o blocheze. */
-export async function printPromoVouchers(model: VoucherModel, codes: Code[], info: VoucherInfo) {
+export async function printPromoVouchers(model: VoucherModel, codes: Code[], infoOrLoad: VoucherInfo | Promise<VoucherInfo>) {
   const w = window.open('', '_blank');
   if (!w) return false;
   w.document.write('<p style="font-family:sans-serif;padding:20px">Se pregătesc voucherele…</p>');
+  // Datele pachetului (prețurile) se citesc din panou abia după ce s-a deschis fereastra, ca browserul să n-o blocheze.
+  const info = await infoOrLoad;
+  if (model === 4 && !(info.packageValue && info.packagePrice)) {
+    w.document.open();
+    w.document.write('<p style="font-family:sans-serif;padding:20px;font-size:18px">Lipsesc prețurile pachetului. Mergi în Marketing → Campanie de sezon, completează <b>Valoarea pachetului</b> (180) și <b>Prețul de ofertă</b> (149,99), apasă Salvează, apoi printează din nou.</p>');
+    w.document.close();
+    return true;
+  }
   if (model === 4) {
     const backs = await Promise.all(codes.map((c) => discountBack(c, info)));
     const front = codes.length ? discountFront(codes[0], info) : '';

@@ -235,7 +235,7 @@ giftWebPublic.get('/cadou/gata', async (c) => {
 <h1 class="np" style="margin-top:28px">Mulțumim! Voucherul e gata 🎁</h1><p class="m np">Printează-l sau trimite-l${g.recipient_name ? ` lui ${esc(g.recipient_name)}` : ''}. Salvează pagina: linkul e și în e-mail, dacă ți l-ai pus.</p>
 ${g.package_name
     ? `<div class="v pk"><div class="img" style="background-image:url('${esc(pimg)}')"></div><div class="shop">${esc(biz.name)}</div><div class="m" style="letter-spacing:2px;font-weight:700;color:${GOLD};margin-top:6px">VOUCHER CADOU</div>
-<div class="pn">${esc(g.package_name)}</div>${items.length ? `<div class="inc">${esc(items.join(' · '))}</div>` : ''}<div class="m" style="margin-bottom:8px">valoare ${g.amount_bani / 100} lei</div>`
+<div class="pn">${esc(g.package_name)}</div>${items.length ? `<div class="inc">${esc(items.join(' · '))}</div>` : ''}<div style="margin-bottom:8px"></div>`
     : `<div class="v"><div class="shop">${esc(biz.name)}</div><div class="m" style="letter-spacing:2px;font-weight:700;color:${GOLD};margin-top:6px">CARD CADOU</div>
 <div class="amt">${g.amount_bani / 100} lei</div>`}${g.recipient_name ? `<div>Pentru <b>${esc(g.recipient_name)}</b>${g.web_buyer_name ? `, de la <b>${esc(g.web_buyer_name.split(' ')[0] ?? '')}</b>` : ''}</div>` : ''}
 ${g.message ? `<div class="wish">„${esc(g.message)}”</div>` : ''}<div class="code">${esc(g.code)}</div>
