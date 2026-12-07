@@ -122,6 +122,18 @@ try {
   ok(r.status === 200 && r.body.result === 'created', `real booking with salon phone still copied (${r.body?.result}: ${r.body?.detail})`);
   const fromBarberly = r.body.bookingId;
 
+  // Două servicii de tuns pe același rând (ex. tată + copil): ambele intră, al doilea ca serviciu adăugat, ora ține pentru amândouă.
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: Tata Copil', text: `Numire nouă: Tata Copil\nCLIENT\nTata Copil\n+40740000111\nCÂND\n${later.slice(0, 10)} 13:00\nSERVICII\nSkin Fade Haircut / Tuns Skin Fade, Kids Haircut / Tuns Copii (sub 7 ani)\nTotal\n125 lei\nCU\nFlorin` }, at);
+  ok(r.status === 200 && r.body.result === 'created' && !r.body.detail, `two services on one line imported (${r.body?.result}: ${r.body?.detail})`);
+  const twoId = r.body.bookingId;
+  const list = (await req('GET', `/admin/bookings?from=${later.slice(0, 10)}T00:00:00Z&to=${later.slice(0, 10)}T23:59:59Z`, null, at)).body;
+  const twoB = (Array.isArray(list) ? list : list?.bookings ?? []).find((x) => x.id === twoId);
+  ok(twoB && (Date.parse(twoB.end) - Date.parse(twoB.start)) / 60000 === 60 && twoB.price === 125, `two services hold 60 min, 125 lei (${twoB?.start} → ${twoB?.end}, ${twoB?.price})`);
+  ok(twoB?.extras?.length === 1 && twoB.extras[0].serviceId === 'svc-kids', `second service saved as extra ${JSON.stringify(twoB?.extras)}`);
+  // Un rând necunoscut lângă total mare: intră, dar jurnalul arată atenționarea.
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: Doi Tunsori', text: `Numire nouă: Doi Tunsori\nCLIENT\nDoi Tunsori\n+40740000222\nCÂND\n${later.slice(0, 10)} 15:00\nSERVICII\nSkin Fade Haircut / Tuns Skin Fade\nTotal: 140 lei\nCU\nFlorin` }, at);
+  ok(r.body.result === 'created' && /Atenție: în e-mail totalul e 140 lei/.test(r.body.detail), `warns when total is above services (${r.body.detail})`);
+
   // Venită din Barberly și mutată la noi: nu o putem muta noi acolo, deci apare în lista „De mutat de mână”.
   const moved2 = new Date(Date.parse(`${later.slice(0, 10)}T00:00:00Z`) + 86400_000 + 9 * 3600_000).toISOString().replace('.000Z', 'Z');
   r = await req('PATCH', `/admin/bookings/${fromBarberly}`, { start: moved2, force: true, notify: false }, at);
