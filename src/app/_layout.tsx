@@ -10,6 +10,7 @@ import { LegalGate } from '@/components/LegalGate';
 import { PushLink } from '@/components/PushLink';
 import { installCrashReporter, reportError } from '@/lib/crash';
 import { QrLink } from '@/components/QrLink';
+import { StaffStart } from '@/components/StaffStart';
 import { UpdateGate } from '@/components/UpdateGate';
 import { currentLang, I18nProvider, useT } from '@/i18n';
 // Importat aici ca sarcina de fundal să fie definită și când sistemul pornește aplicația doar pentru ea.
@@ -45,6 +46,7 @@ export default function RootLayout() {
           <QrLink />
           <PushLink />
           <RootStack />
+          <StaffStart />
           <AnalyticsGate />
           <LegalGate />
           <Intro />

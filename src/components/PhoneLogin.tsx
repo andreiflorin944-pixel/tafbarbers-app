@@ -334,7 +334,7 @@ export function PhoneLogin({
         <>
           <Text style={local.headline}>{t("login.titleBarber")}</Text>
           <View style={{ marginTop: space.md }}>
-            <StaffLoginForm onDone={() => router.replace("/staff")} />
+            <StaffLoginForm onDone={() => router.replace("/staff/calendar")} />
           </View>
         </>
       ) : passwordMode ? (

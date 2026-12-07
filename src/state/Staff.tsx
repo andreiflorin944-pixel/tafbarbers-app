@@ -10,6 +10,8 @@ type StaffState = {
   staffToken: string | null;
   /** true după ce s-a verificat sesiunea salvată. */
   staffReady: boolean;
+  /** Există o sesiune salvată, dar serverul încă nu a răspuns (fără internet la pornire): nu cerem din nou parola. */
+  staffPending: boolean;
   staffSignIn: (email: string, password: string) => Promise<void>;
   /** Intrare cu o sesiune primită deja (de ex. după „Am uitat parola”). */
   staffSignInToken: (token: string) => Promise<void>;
@@ -25,19 +27,38 @@ export function StaffProvider({ children }: { children: ReactNode }) {
   const [staff, setStaff] = useState<StaffMe | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [pending, setPending] = useState(false);
 
+  // Sesiunea salvată rămâne pe telefon: proprietarul și frizerii intră o singură dată.
+  // Doar un 401 (sesiune închisă sau expirată) o șterge; fără internet la pornire reîncercăm, fără să cerem parola.
   useEffect(() => {
+    let stopped = false;
     storage.get(KEY).then(async (t) => {
       if (!t) return setReady(true);
-      try {
-        setStaff(await staffApi.me(t));
-        setToken(t);
-        void registerStaffPush(t);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401) await storage.set(KEY, null);
+      for (let i = 0; i < 10 && !stopped; i++) {
+        try {
+          const me = await staffApi.me(t);
+          if (stopped || (await storage.get(KEY)) !== t) break;
+          setStaff(me);
+          setToken(t);
+          void registerStaffPush(t);
+          break;
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 401) {
+            if ((await storage.get(KEY)) === t) await storage.set(KEY, null);
+            break;
+          }
+          setPending(true);
+          setReady(true);
+          await new Promise((r) => setTimeout(r, Math.min(30_000, 2_000 * 2 ** i)));
+        }
       }
+      setPending(false);
       setReady(true);
     });
+    return () => {
+      stopped = true;
+    };
   }, []);
 
   const signInWith = async (t: string) => {
@@ -53,6 +74,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       staff,
       staffToken: token,
       staffReady: ready,
+      staffPending: pending && !staff,
       staffSignIn: async (email, password) => {
         const { token: t } = await staffApi.login(email.trim().toLowerCase(), password);
         await signInWith(t);
@@ -69,7 +91,7 @@ export function StaffProvider({ children }: { children: ReactNode }) {
       },
       staffPatch: (patch) => setStaff((s) => (s ? { ...s, ...patch } : s)),
     }),
-    [staff, token, ready],
+    [staff, token, ready, pending],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
