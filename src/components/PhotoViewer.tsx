@@ -29,7 +29,7 @@ export function PhotoViewer({
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={s.wrap}>
         <Image source={{ uri: mediaUrl(p.url)! }} style={s.img} resizeMode="contain" accessibilityLabel={p.caption || t('photo.photo')} />
-        <View style={s.top}>
+        <View style={[s.top, { top: insets.top + space.sm }]}>
           <Text style={s.count}>
             {index + 1} / {photos.length}
           </Text>

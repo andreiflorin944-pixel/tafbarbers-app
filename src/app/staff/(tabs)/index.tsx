@@ -11,6 +11,7 @@ import { locale, useT } from '@/i18n';
 import { SALON_TZ, dayKey, formatTime, salonMidnight } from '@/lib/dates';
 import { useStaff } from '@/state/Staff';
 import { colors, radius, space } from '@/theme';
+import { BackRow, goClientApp } from '@/components/HeaderBack';
 
 // Acasă (echipă): ziua de azi pe scurt, următoarele programări, cifrele lunii și comenzile de pregătit.
 export default function StaffHome() {
@@ -51,6 +52,8 @@ export default function StaffHome() {
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScrollView contentContainerStyle={s.content}>
+        {/* Ieșirea vizibilă din aplicația echipei înapoi la aplicația clienților (înainte era doar în Meniu, jos). */}
+        <BackRow label={t('menu.asClient')} onPress={goClientApp} />
         <Text style={ui.muted}>{hello},</Text>
         <Text style={s.name}>{staff.name || staff.email}</Text>
         <Text style={[ui.muted, { marginBottom: space.md }]}>{t(ROLE_LABELS[staff.role ?? (staff.owner ? 'org_admin' : 'barber')])}</Text>

@@ -25,6 +25,8 @@ export default function TabsLayout() {
 
   return (
     <Tabs
+      // Butonul înapoi de pe Android duce la tabul de unde ai venit (ex. Despre salon → Cont), nu mereu la Acasă.
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.gold,
