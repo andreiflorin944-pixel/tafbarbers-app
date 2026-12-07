@@ -467,13 +467,15 @@ export async function llmsTxt(env: Env) {
   return L.join('\n');
 }
 
-/** sitemap.xml: pagina principală în fiecare limbă și regulamentele. */
+/** sitemap.xml: pagina principală în fiecare limbă, paginile de citit (servicii, frizeri, întrebări), cardul cadou, descărcarea și regulamentele. */
 export async function sitemapXml(env: Env) {
   const w = await getWebsite(env);
   const origin = siteOrigin(env, w);
   const alt = w.languages.length > 1 ? w.languages.map((l) => `<xhtml:link rel="alternate" hreflang="${l}" href="${esc(langUrl(origin, w, l))}"/>`).join('') : '';
   const pages = w.languages.map((l) => `<url><loc>${esc(langUrl(origin, w, l))}</loc>${alt}<changefreq>weekly</changefreq><priority>${l === w.defaultLang ? '1.0' : '0.8'}</priority></url>`);
   for (const p of pageUrls(await siteData(env))) pages.push(`<url><loc>${esc(`${origin}${p.path}`)}</loc><changefreq>weekly</changefreq><priority>${p.path.split('/').length > 2 ? '0.6' : '0.7'}</priority></url>`);
+  // Paginile publice simple (card cadou, descărcarea aplicației).
+  for (const p of ['/cadou', '/descarca']) pages.push(`<url><loc>${esc(`${origin}${p}`)}</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>`);
   for (const d of ['privacy', 'terms']) pages.push(`<url><loc>${esc(`${origin}/legal/${d}`)}</loc><changefreq>monthly</changefreq><priority>0.2</priority></url>`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${pages.join('\n')}\n</urlset>\n`;
 }

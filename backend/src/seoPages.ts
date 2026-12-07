@@ -301,7 +301,7 @@ function homeText(d: SiteData) {
 const linkify = (s: string) =>
   esc(s).replace(/https:\/\/[^\s<]+[^\s<.,;)]/g, (u) => `<a href="${u}">${/^https:\/\/www\.google\.com\/maps\//.test(u) ? 'Google Maps' : u.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, '')}</a>`);
 
-function page(d: SiteData, p: { path: string; title: string; desc: string; h1: string; crumb: string; body: string; ld?: unknown[]; parent?: { name: string; path: string } }) {
+function page(d: SiteData, p: { path: string; title: string; desc: string; h1: string; crumb: string; body: string; ld?: unknown[]; parent?: { name: string; path: string }; noindex?: boolean }) {
   const { w, biz, origin } = d;
   const url = `${origin}${p.path}`;
   const crumbs = [{ name: biz.name, path: '/' }, ...(p.parent ? [p.parent] : []), { name: p.crumb, path: p.path }];
@@ -320,10 +320,10 @@ function page(d: SiteData, p: { path: string; title: string; desc: string; h1: s
   const hours = hoursLines(d);
   const accent = /^#[0-9a-f]{6}$/i.test(w.accent) ? w.accent : '#F9A11B';
   return `<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(p.title)}</title><meta name="description" content="${esc(p.desc)}"><link rel="canonical" href="${esc(url)}">
+<title>${esc(p.title)}</title><meta name="description" content="${esc(p.desc)}">${p.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${esc(url)}">`}
 <meta property="og:type" content="website"><meta property="og:site_name" content="${esc(biz.name)}"><meta property="og:title" content="${esc(p.title)}"><meta property="og:description" content="${esc(p.desc)}"><meta property="og:url" content="${esc(url)}"><meta property="og:locale" content="ro_RO">
 <link rel="icon" href="${esc(w.iconUrl ?? '/favicon.png')}"><meta name="theme-color" content="#000000">
-${[breadcrumb, ...(p.ld ?? [])].map(ldJson).join('\n')}
+${p.noindex ? '' : [breadcrumb, ...(p.ld ?? [])].map(ldJson).join('\n')}
 <style>:root{--a:${accent}}*{box-sizing:border-box}body{margin:0;background:#0b0b0b;color:#f2f2f2;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}a{color:var(--a)}
 .w{max-width:760px;margin:0 auto;padding:0 16px}header{border-bottom:1px solid #222;padding:14px 0}header .w{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}header b a{color:#fff;text-decoration:none;font-size:18px}nav{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}nav a{color:#bbb;text-decoration:none}nav a[aria-current]{color:var(--a)}
 h1{font-size:28px;line-height:1.2;margin:28px 0 8px}h2{font-size:20px;margin:28px 0 8px}h3{font-size:17px;margin:18px 0 4px}.m{color:#a9a9a9}.c{background:#161616;border:1px solid #232323;border-radius:14px;padding:14px 16px;margin:10px 0}
@@ -450,6 +450,20 @@ function faqPage(d: SiteData) {
         mainEntity: list.map((x) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } })),
       },
     ],
+  });
+}
+
+/** Pagina „nu există” (eroare 404) pentru o adresă scrisă greșit pe site, în stilul paginilor de mai sus. */
+export function notFoundPage(d: SiteData) {
+  return page(d, {
+    path: '/404',
+    title: `Pagina nu există · ${d.biz.name}`,
+    desc: `Pagina căutată nu există pe site-ul ${d.biz.name}.`,
+    h1: 'Pagina nu există',
+    crumb: 'Pagina nu există',
+    noindex: true,
+    body: `<p class="m">Adresa scrisă nu este corectă sau pagina a fost mutată. Eroare 404.</p>
+<div class="c"><p style="margin:0">Poate cauți una dintre acestea:</p><ul><li><a href="/">Prima pagină și programare online</a></li><li><a href="/servicii">Servicii și prețuri</a></li><li><a href="/frizeri">Frizerii noștri</a></li><li><a href="/intrebari-frecvente">Întrebări frecvente</a></li><li><a href="/cadou">Card cadou</a></li><li><a href="/descarca">Descarcă aplicația</a></li></ul></div>`,
   });
 }
 

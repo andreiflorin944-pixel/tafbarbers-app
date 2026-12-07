@@ -16,7 +16,7 @@ import { getBusiness } from './db';
 import { formatLocal } from './time';
 import { dirOf, isLang, langOf, localeOf, localizeText, requestLang, type Lang } from './contentI18n';
 import { getWebsite, isSiteHost, siteDomain, sitePage, websitePublic } from './website';
-import { seoPublic } from './seoPages';
+import { notFoundPage, seoPublic, siteData } from './seoPages';
 import { analyticsPublic, withTracking } from './tracking';
 import { health, recordServerError } from './serverErrors';
 import { barberlyPublic } from './barberly';
@@ -302,7 +302,24 @@ app.get('/programare', async (c) => {
   return c.html(await openAppPage(c.env, `tafbarbers://book?src=${src}`, requestLang(c)));
 });
 
-app.notFound((c) => c.json({ error: 'not_found' }, 404));
+// Orice altă adresă. Pe site (tafbarbers.ro, app.…): fișierele adevărate (poze, iconițe) merg; o adresă scrisă greșit
+// primește pagina „Pagina nu există” (eroare 404), nu panoul. Pe panou (panou.…, workers.dev) rămâne ca înainte.
+app.notFound(async (c) => {
+  const u = new URL(c.req.url);
+  if (u.pathname.startsWith('/v1/') || u.pathname === '/v1' || !c.env.ASSETS) return c.json({ error: 'not_found' }, 404);
+  if (!(await isSiteHost(c.env, u.host))) return c.env.ASSETS.fetch(c.req.raw);
+  if (c.req.method === 'GET' && u.pathname.length > 1 && u.pathname.endsWith('/')) {
+    // „/servicii/” → „/servicii” (o singură adresă pentru fiecare pagină).
+    const clean = u.pathname.replace(/\/+$/, '');
+    if (clean) return c.redirect(`${clean}${u.search}`, 301);
+  }
+  if (c.req.method === 'GET' || c.req.method === 'HEAD') {
+    const res = await c.env.ASSETS.fetch(c.req.raw);
+    // Fișierul nu există: panoul ar răspunde cu index.html (pagina panoului). Pe site arătăm 404.
+    if (res.ok && !(res.headers.get('content-type') ?? '').includes('text/html')) return res;
+  }
+  return c.html(notFoundPage(await siteData(c.env)), 404, { 'cache-control': 'public, max-age=300' });
+});
 app.onError((err, c) => {
   if (err instanceof HttpError) return c.json({ error: err.code }, err.status);
   if (err instanceof SyntaxError) return c.json({ error: 'invalid_json' }, 400);
