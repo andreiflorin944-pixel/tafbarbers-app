@@ -97,7 +97,7 @@ ${choose}<div class="card"><ol class="steps"><li><span class="n">1</span><span>$
 ${pk ? '' : `<b>Suma</b><div class="chips" id="am">${amounts}</div>`}
 <label${pk ? ' style="margin-top:0"' : ''}>Pentru cine este (numele)<input id="rn" maxlength="80" placeholder="ex. Andrei" required></label>
 <label>${pk ? 'Telefonul lui (cu el intră în aplicație și își face programarea)' : 'Telefonul lui (opțional, ca să primească codul prin SMS)'}<input id="rp" type="tel" placeholder="07xx xxx xxx" autocomplete="off"${pk ? ' required' : ''}></label>
-<label>Urarea ta (apare pe voucher)<textarea id="msg" maxlength="200">${esc(o.wish)}</textarea></label>
+<label>${pk ? 'Mesajul tău (apare scris de mână pe felicitare, cu numele tău dedesubt)' : 'Urarea ta (apare pe voucher)'}<textarea id="msg" maxlength="200"${pk ? ' placeholder="ex. Te iubesc mult! / Pentru cel mai bun tată"' : ''}>${pk ? '' : esc(o.wish)}</textarea></label>
 <hr style="border:0;border-top:1px solid #2a2a2a;margin:18px 0 6px">
 <label>Numele tău<input id="bn" maxlength="80" autocomplete="name" required></label>
 <label>Telefonul tău<input id="bp" type="tel" placeholder="07xx xxx xxx" autocomplete="tel" required></label>
@@ -241,7 +241,7 @@ ${g.package_name
 ${g.message ? `<div class="wish">„${esc(g.message)}”</div>` : ''}<div class="code">${esc(g.code)}</div>
 <div class="m" style="padding:0 14px">${g.package_name ? `Programează-te în aplicația ${esc(biz.name)} sau sună la salon și spune codul.` : 'Se folosește la orice serviciu: spui codul la salon sau îl scrii în aplicație.'}${until ? `<br>Valabil ${g.valid_from ? `de pe ${esc(roDay(g.valid_from))} ` : ''}până pe ${esc(until)}.` : ''}</div>
 ${biz.address || biz.phone ? `<div class="m" style="margin-top:8px">${esc(biz.address)}${biz.address && biz.phone ? ' · ' : ''}${esc(biz.phone)}</div>` : ''}</div>
-${g.package_name && g.status !== 'pending' ? `<div class="np" style="margin:18px 0"><h2 style="font-size:20px;margin:0 0 6px">Cadoul de pus sub brad</h2><p class="m" style="margin:0 0 10px">Fața și spatele, gata de printat (A6). L-ai primit și pe e-mail. ${esc(g.recipient_name || 'El')} nu primește niciun mesaj de la noi, ca să rămână surpriză.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><img src="/cadou-pdf/fata.jpg" alt="Fața cadoului" style="width:100%;border-radius:10px"><img src="/cadou-pdf/spate.jpg" alt="Spatele cadoului" style="width:100%;border-radius:10px"></div><a class="btn-pdf" href="${esc(await giftPdfUrl(c.env, base, g.id))}" style="display:block;text-align:center;text-decoration:none;background:${GOLD};color:#000;font-weight:800;border-radius:14px;padding:15px;margin-top:12px">Descarcă cadoul (PDF)</a></div>` : ''}
+${g.package_name && g.status !== 'pending' ? `<div class="np" style="margin:18px 0"><h2 style="font-size:20px;margin:0 0 6px">Cadoul de pus sub brad</h2><p class="m" style="margin:0 0 10px">Fața și spatele, gata de printat (A6). L-ai primit și pe e-mail. ${esc(g.recipient_name || 'El')} nu primește niciun mesaj de la noi, ca să rămână surpriză.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><style>@font-face{font-family:'Great Vibes';src:url(/cadou-pdf/scris.ttf)}</style><div style="position:relative;container-type:inline-size"><img src="/cadou-pdf/fata.jpg" alt="Fața cadoului" style="width:100%;border-radius:10px;display:block"><div style="position:absolute;left:12%;right:12%;top:49%;height:40%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;font-family:'Great Vibes',cursive;color:#f6e3a6;font-size:${(g.message ?? '').length > 90 ? 5 : (g.message ?? '').length > 40 ? 6.5 : 8}cqw;line-height:1.25">${esc(g.message || 'Cu drag!')}${g.web_buyer_name ? `<div style="font-size:6.5cqw;margin-top:2cqw">– ${esc(g.web_buyer_name.trim().split(/\\s+/)[0] ?? '')}</div>` : ''}</div></div><img src="/cadou-pdf/spate.jpg" alt="Spatele cadoului" style="width:100%;border-radius:10px"></div><a class="btn-pdf" href="${esc(await giftPdfUrl(c.env, base, g.id))}" style="display:block;text-align:center;text-decoration:none;background:${GOLD};color:#000;font-weight:800;border-radius:14px;padding:15px;margin-top:12px">Descarcă cadoul (PDF)</a></div>` : ''}
 <div class="row np"><button class="p" onclick="print()">Printează / PDF</button><a class="s" href="https://wa.me/?text=${encodeURIComponent(share)}" target="_blank" rel="noopener">Trimite pe WhatsApp</a></div>
 <p class="m np" style="text-align:center;margin-top:16px"><a href="${base}">Programează-te la ${esc(biz.name)}</a></p></main></body></html>`);
 });
@@ -296,9 +296,10 @@ ${biz.address ? `<p class="m" style="text-align:center">${esc(biz.address)}</p>`
 giftWebPublic.get('/cadou/pdf', async (c) => {
   const id = (c.req.query('id') ?? '').slice(0, 40);
   const k = c.req.query('k') ?? '';
-  const g = id && k === (await voucherKey(c.env, id)) ? await c.env.DB.prepare(`SELECT package_name, status FROM gift_cards WHERE id = ?`).bind(id).first<{ package_name: string | null; status: string }>() : null;
+  const g = id && k === (await voucherKey(c.env, id)) ? await c.env.DB.prepare(`SELECT g.package_name, g.status, g.message, coalesce(g.web_buyer_name, cl.name) AS buyer FROM gift_cards g LEFT JOIN clients cl ON cl.id = g.buyer_client_id WHERE g.id = ?`).bind(id).first<{ package_name: string | null; status: string; message: string | null; buyer: string | null }>() : null;
   if (!g || !g.package_name || g.status === 'pending' || g.status === 'cancelled') return c.text('Linkul nu e corect.', 404);
-  const pdf = await giftCardPdf(c.env, publicBase(c.env, c.req.url));
+  // Pe față: mesajul ei și prenumele ei, scrise de mână.
+  const pdf = await giftCardPdf(c.env, publicBase(c.env, c.req.url), { message: g.message, from: (g.buyer ?? '').trim().split(/\s+/)[0] });
   const name = `Cadou ${g.package_name}.pdf`;
   return new Response(pdf, {
     headers: {
