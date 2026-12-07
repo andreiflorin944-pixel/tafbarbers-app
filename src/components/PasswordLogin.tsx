@@ -82,7 +82,8 @@ export function PasswordLogin({ onDone, initialIdentifier }: { onDone: (token: s
     try {
       await fn();
     } catch (e) {
-      // Date greșite: un singur mesaj, fie e-mail, fie telefon.
+      // Mesajul spune exact ce e greșit (cont inexistent, cont fără parolă, parolă greșită, blocare cu minutele rămase).
+      // `wrong_credentials` vine doar de la serverul vechi (până la publicare).
       setError(e instanceof ApiError && e.code === 'wrong_credentials' ? t('pw.wrong') : errorMessage(e));
     } finally {
       setBusy(false);

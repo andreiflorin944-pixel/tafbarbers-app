@@ -8,7 +8,7 @@ import { publicAppVersions } from '../stores';
 import { attributeQr, ipHash } from '../qr';
 import { accessFor, availability } from '../availability';
 import { createSession, deleteSession, hashPassword, normalizePhone, optionalSession, newId, tokenFrom, verifyPassword } from '../auth';
-import { clearFailures, DUMMY_HASH, findAccounts, lockedAny, loginKeys, parseIdentifier, recordFailure, validClientPassword } from '../clientPassword';
+import { clearFailures, failWrongPassword, findAccounts, loginKeys, parseIdentifier, recordFailure, throwIfLocked, validClientPassword } from '../clientPassword';
 import { checkCode, issueCode, useCode } from '../otp';
 import { captchaSiteKey, requireCaptcha } from '../captcha';
 import { getPlans } from '../subscriptions';
@@ -512,28 +512,36 @@ publicRoutes.post('/auth/social/complete', async (c) => {
 
 // --- Intrarea cu e-mail (sau telefon) și parolă; „Am uitat parola” cu cod pe e-mail ---
 
-// Un singur răspuns pentru date greșite, oricare ar fi cauza (cont inexistent, fără parolă, parolă greșită).
+// Răspuns precis (cererea lui florin, 5 dec 2026): cont inexistent, cont fără parolă, parolă greșită (cu încercările rămase)
+// sau intrare blocată (cu minutele rămase). „Am uitat parola” și intrarea cu cod spun oricum dacă un e-mail / telefon are cont;
+// ghicirea în masă e oprită de blocarea pe IP (20 de greșeli) și pe cont (5 greșeli).
 publicRoutes.post('/auth/password/login', async (c) => {
   const body = await c.req.json<{ identifier?: string; password?: string }>().catch(() => ({}) as { identifier?: string; password?: string });
   const id = parseIdentifier(body.identifier);
+  if (!id) throw new HttpError(400, 'invalid_identifier');
   const password = typeof body.password === 'string' ? body.password : '';
-  const accounts = id ? await findAccounts(c.env, id) : [];
+  if (!password) throw new HttpError(400, 'password_required');
+  const accounts = await findAccounts(c.env, id);
   const keys = await loginKeys(c, id, accounts.map((a) => a.id));
-  if (await lockedAny(c.env, keys)) throw new HttpError(429, 'login_locked');
-  let match: (typeof accounts)[number] | null = null;
-  const withPassword = password.length <= 200 ? accounts.filter((a) => a.password_hash) : [];
-  // Verificăm o parolă și când nu e niciun cont potrivit, ca timpul de răspuns să nu-l dea de gol.
-  if (!withPassword.length) await verifyPassword(password.slice(0, 200), DUMMY_HASH);
-  for (const a of withPassword) {
-    if (await verifyPassword(password, a.password_hash!)) {
-      match = a;
-      break;
+  await throwIfLocked(c.env, keys);
+  if (!accounts.length) {
+    await recordFailure(c.env, keys);
+    throw new HttpError(404, id.kind === 'email' ? 'no_account_email' : 'no_account_phone');
+  }
+  // Contul există, dar n-a pus niciodată o parolă (a intrat doar cu cod, Apple / Google sau a fost adus din panou).
+  const withPassword = accounts.filter((a) => a.password_hash);
+  if (!withPassword.length) throw new HttpError(400, 'no_password');
+  let found: (typeof accounts)[number] | null = null;
+  if (password.length <= 200) {
+    for (const a of withPassword) {
+      if (await verifyPassword(password, a.password_hash!)) {
+        found = a;
+        break;
+      }
     }
   }
-  if (!match) {
-    await recordFailure(c.env, keys);
-    throw new HttpError(401, 'wrong_credentials');
-  }
+  if (!found) return failWrongPassword(c.env, keys);
+  const match = found;
   await clearFailures(c.env, [keys.ident, `acct:${match.id}`].filter((x): x is string => !!x));
   const token = await createSession(c.env.DB, 'client', match.id);
   return c.json({ token, clientId: match.id });
@@ -555,7 +563,7 @@ publicRoutes.post('/auth/password/forgot', async (c) => {
   if (!id) throw new HttpError(400, 'invalid_identifier');
   await requireCaptcha(c, body.captcha);
   const [acct] = await findAccounts(c.env, id);
-  if (!acct) throw new HttpError(404, 'no_account');
+  if (!acct) throw new HttpError(404, id.kind === 'email' ? 'no_account_email' : 'no_account_phone');
   const blocked = await c.env.DB.prepare('SELECT blocked_at FROM clients WHERE id = ?').bind(acct.id).first<{ blocked_at: string | null }>();
   if (blocked?.blocked_at) throw new HttpError(403, 'account_blocked');
   const lang = c.req.query('lang') ?? 'ro';
@@ -580,8 +588,9 @@ publicRoutes.post('/auth/password/reset', async (c) => {
   const body = await c.req.json<{ identifier?: string; code?: string; password?: string; acceptTerms?: boolean; lang?: string }>();
   const password = validClientPassword(body.password);
   const id = parseIdentifier(body.identifier);
-  const [acct] = id ? await findAccounts(c.env, id) : [];
-  if (!acct) throw new HttpError(400, 'code_expired');
+  if (!id) throw new HttpError(400, 'invalid_identifier');
+  const [acct] = await findAccounts(c.env, id);
+  if (!acct) throw new HttpError(404, id.kind === 'email' ? 'no_account_email' : 'no_account_phone');
   const row = await checkCode(c.env, acct.phone, body.code);
   await useCode(c.env, acct.phone, row);
   // Cod prin SMS pe un cont făcut cu cod pe e-mail (numărul nedovedit): ca la intrarea cu cod, contul trece la cel cu telefonul.

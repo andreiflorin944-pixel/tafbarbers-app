@@ -23,7 +23,7 @@ export function httpApi(baseUrl: string): BookingApi {
       throw new ApiError('network', 0);
     }
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
     return json as T;
   }
 
@@ -37,7 +37,7 @@ export function httpApi(baseUrl: string): BookingApi {
       throw new ApiError('network', 0);
     }
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
     return json as T;
   }
 
@@ -162,7 +162,7 @@ export function httpApi(baseUrl: string): BookingApi {
         throw new ApiError('network', 0);
       }
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+      if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
       return json as { text: string };
     },
     advisor: async (uri, lang, token) => {
@@ -179,7 +179,7 @@ export function httpApi(baseUrl: string): BookingApi {
         throw new ApiError('network', 0);
       }
       const json = await res.json().catch(() => null);
-      if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+      if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
       return json as AdvisorResult;
     },
   };

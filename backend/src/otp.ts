@@ -62,15 +62,18 @@ export async function issueCode(
   const mine = await c.env.DB.prepare(`SELECT count(*) AS n FROM message_log WHERE kind = 'otp' AND recipient IN (?, ?) AND created_at > ?`)
     .bind(phone, email ?? phone, iso(new Date(Date.now() - 86_400_000)))
     .first<{ n: number }>();
-  if ((mine?.n ?? 0) >= OTP_PER_DAY) throw new HttpError(429, 'too_many_requests');
+  if ((mine?.n ?? 0) >= OTP_PER_DAY) throw new HttpError(429, 'too_many_codes_today');
   const prev = await c.env.DB.prepare('SELECT expires_at, attempts FROM otp_codes WHERE phone = ?')
     .bind(phone)
     .first<{ expires_at: string; attempts: number }>();
   // Cel mult un cod la 45 de secunde pe număr.
-  if (prev && Date.parse(prev.expires_at) - OTP_TTL + 45_000 > Date.now()) throw new HttpError(429, 'too_many_requests');
+  const waitMs = prev ? Date.parse(prev.expires_at) - OTP_TTL + 45_000 - Date.now() : 0;
+  if (waitMs > 0) throw new HttpError(429, 'code_wait', undefined, { seconds: Math.ceil(waitMs / 1000) });
   // Prea multe coduri greșite în ultima oră: nici un cod nou până nu trece ora.
   const recent = iso(new Date(Date.now() - 3_600_000 + OTP_TTL));
-  if (prev && prev.expires_at > recent && prev.attempts >= OTP_MAX_TRIES) throw new HttpError(429, 'too_many_attempts');
+  if (prev && prev.expires_at > recent && prev.attempts >= OTP_MAX_TRIES) {
+    throw new HttpError(429, 'too_many_attempts', undefined, { minutes: Math.max(1, Math.ceil((Date.parse(prev.expires_at) - Date.parse(recent)) / 60_000)) });
+  }
 
   // Contul demo pentru verificarea Apple / Google: un număr anume primește mereu același cod, fără SMS.
   const [reviewPhone, reviewCode] = (c.env.REVIEW_LOGIN ?? '').split(':');
@@ -113,24 +116,33 @@ export async function issueCode(
   return { code, channel: ok[0] ?? channel, channels: ok, sent: ok.length > 0 };
 }
 
-export type CodeRow = { code_hash: string; email: string | null; channel: string | null };
+export type CodeRow = { code_hash: string; email: string | null; channel: string | null; attempts?: number };
 
 /**
  * Verifică un cod fără să-l consume (un cod greșit se numără). Încercarea se numără înainte de verificare, în aceeași
  * instrucțiune cu limita: cereri trimise odată nu trec peste ea. Codul se consumă apoi cu `useCode`.
  */
 export async function checkCode(env: Env, phone: string, code: unknown): Promise<CodeRow> {
+  // Codul are mereu 6 cifre: altceva scris (litere, prea scurt) nu se numără ca încercare greșită.
+  const typed = String(code ?? '').replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(typed)) throw new HttpError(400, 'code_format');
   const row = await env.DB.prepare(
-    `UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = ? AND attempts < ? AND expires_at > ? RETURNING code_hash, email, channel`,
+    `UPDATE otp_codes SET attempts = attempts + 1 WHERE phone = ? AND attempts < ? AND expires_at > ? RETURNING code_hash, email, channel, attempts`,
   )
     .bind(phone, OTP_MAX_TRIES, iso(new Date()))
     .first<CodeRow>();
   if (!row) {
     const cur = await env.DB.prepare('SELECT expires_at FROM otp_codes WHERE phone = ?').bind(phone).first<{ expires_at: string }>();
-    throw cur && Date.parse(cur.expires_at) > Date.now() ? new HttpError(429, 'too_many_attempts') : new HttpError(400, 'code_expired');
+    // Niciun cod: n-a fost cerut sau a fost deja folosit. Cod cu timpul trecut: a expirat (10 minute).
+    if (!cur) throw new HttpError(400, 'code_not_found');
+    throw Date.parse(cur.expires_at) > Date.now() ? new HttpError(429, 'too_many_attempts', undefined, { minutes: 60 }) : new HttpError(400, 'code_expired');
   }
-  const ok = timingSafeEqual(await sha256(`${phone}:${String(code ?? '')}`), row.code_hash);
-  if (!ok) throw new HttpError(400, 'wrong_code');
+  const ok = timingSafeEqual(await sha256(`${phone}:${typed}`), row.code_hash);
+  if (!ok) {
+    const attemptsLeft = OTP_MAX_TRIES - (row.attempts ?? 0);
+    if (attemptsLeft <= 0) throw new HttpError(429, 'too_many_attempts', undefined, { minutes: 60 });
+    throw new HttpError(400, 'wrong_code', undefined, { attemptsLeft });
+  }
   return row;
 }
 

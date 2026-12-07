@@ -95,7 +95,7 @@ async function call<T>(method: string, path: string, token: string | null, body?
     throw new ApiError('network', 0);
   }
   const json = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+  if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
   return json as T;
 }
 
@@ -202,7 +202,7 @@ export const staffApi = {
       throw new ApiError('network', 0);
     }
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
     return json as IdentityPhoto;
   },
   /** Urcă o poză înainte/după; întoarce id-ul ei, apoi `saveBeforeAfter` leagă perechea de client. */
@@ -217,7 +217,7 @@ export const staffApi = {
       throw new ApiError('network', 0);
     }
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
     return json as { photoUrl: string };
   },
   removeMyPhoto: (t: string) => call<{ ok: true }>('DELETE', '/admin/me/photo', t),
@@ -234,7 +234,7 @@ export const staffApi = {
       throw new ApiError('network', 0);
     }
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
     return json as AlbumPhoto;
   },
   /** Patronul: adaugă o poză în albumul oricărui frizer. */
@@ -248,7 +248,7 @@ export const staffApi = {
       throw new ApiError('network', 0);
     }
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
     return json as AlbumPhoto;
   },
   deleteBarberAlbumPhoto: (t: string, barberId: string, id: string) =>
@@ -268,7 +268,7 @@ export const staffApi = {
       throw new ApiError('network', 0);
     }
     const json = await res.json().catch(() => null);
-    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status);
+    if (!res.ok) throw new ApiError(json?.error ?? 'server_error', res.status, json ?? {});
     return json as { mediaId: string };
   },
   saveBeforeAfter: (t: string, id: string, before: string, after: string) =>
