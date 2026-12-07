@@ -237,7 +237,9 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
   // Doar când chiar am trimis una la ora asta: numărul salonului poate fi și al cuiva care se programează de-adevăratelea în Barberly.
   if (p.phone === (await pushedPhone(env))) {
     const ours = await env.DB.prepare(
-      `SELECT 1 FROM barberly_outbox o JOIN bookings b ON b.id = o.booking_id WHERE o.barberly_id IS NOT NULL AND (b.starts_at = ?1 OR o.starts_at = ?1) LIMIT 1`,
+      // Și bucățile (o programare peste pauză se pune pe bucăți) și timpul blocat: orice oră din intervalul trimis.
+      `SELECT 1 FROM barberly_outbox o LEFT JOIN bookings b ON b.id = o.booking_id
+       WHERE o.barberly_id IS NOT NULL AND o.barberly_id != '' AND (b.starts_at = ?1 OR o.starts_at = ?1 OR (o.starts_at <= ?1 AND o.ends_at > ?1) OR (b.starts_at <= ?1 AND b.ends_at > ?1)) LIMIT 1`,
     )
       .bind(iso(start))
       .first();
