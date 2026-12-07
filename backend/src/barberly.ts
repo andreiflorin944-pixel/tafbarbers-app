@@ -100,7 +100,9 @@ export function parseWhen(s: string): { day: string; minutes: number } | null {
 const PHONE = /^\+?[\d\s\-().]{8,20}$/;
 const TOTAL = /^total\s*:?\s*(?:lei|ron)?\s*([\d.,]+)?/i;
 const money = (s: string) => {
-  const n = Number(s.replace(/\s/g, '').replace(/,(\d{2})$/, '.$1').replace(/,/g, ''));
+  const d = s.match(/\d[\d\s.,]*/)?.[0].trim() ?? '';
+  if (!d) return null;
+  const n = Number(d.replace(/\s/g, '').replace(/,(\d{2})$/, '.$1').replace(/,/g, ''));
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 };
 
@@ -170,6 +172,58 @@ export function matchService(name: string, list: Svc[]): Svc | null {
   );
 }
 
+/** „2 x Skin Fade”, „Skin Fade x2” → de câte ori. */
+const QTY_BEFORE = /^(\d)\s*[x×]\s+/i;
+const QTY_AFTER = /\s+[x×]\s*(\d)$/i;
+
+/**
+ * Toate serviciile din blocul SERVICII. Barberly pune uneori mai multe servicii pe același rând
+ * („Skin Fade Haircut / Tuns Skin Fade, Classic Haircut / Tuns Clasic”), alteori câte unul pe rând.
+ * Un rând din care nu se înțelege niciun serviciu ajunge în `missing`.
+ */
+export function matchServices(lines: string[], list: Svc[]): { found: Svc[]; missing: string[] } {
+  const found: Svc[] = [];
+  const missing: string[] = [];
+  const sf = (x: string) => fold(x).replace(/\s*\/\s*/g, ' / ');
+  const byLength = [...list].sort((a, b) => sf(b.name).length - sf(a.name).length);
+  for (const line of lines) {
+    // 1) Numele întregi din catalog, oriunde pe rând (cele lungi primele, fără să se suprapună).
+    let rest = ` ${sf(line)} `;
+    const hits: { at: number; s: Svc }[] = [];
+    for (const s of byLength) {
+      const key = ` ${sf(s.name)} `;
+      if (key.trim().length < 3) continue;
+      let at = rest.indexOf(key);
+      while (at >= 0) {
+        hits.push({ at, s });
+        rest = rest.slice(0, at + 1) + '#'.repeat(key.length - 2) + rest.slice(at + key.length - 1);
+        at = rest.indexOf(key);
+      }
+    }
+    if (hits.length > 1) {
+      found.push(...hits.sort((a, b) => a.at - b.at).map((h) => h.s));
+      continue;
+    }
+    // 2) Rândul împărțit la virgulă, „;”, „+”, „|”, „•” (doar când urmează un nume, ca „70,00 lei” să rămână întreg).
+    const parts = line.split(/\s*[,;+|•]\s*(?=\p{L})/u).map((x) => x.trim()).filter(Boolean);
+    const got: Svc[] = [];
+    for (const part of parts) {
+      const q = part.match(QTY_BEFORE) ?? part.match(QTY_AFTER);
+      const name = q ? part.replace(QTY_BEFORE, '').replace(QTY_AFTER, '') : part;
+      const s = matchService(name, list);
+      if (s) for (let i = 0; i < Math.min(q ? +q[1] : 1, 4); i++) got.push(s);
+    }
+    if (got.length) {
+      found.push(...got);
+      continue;
+    }
+    const s = matchService(line, list);
+    if (s) found.push(s);
+    else missing.push(line);
+  }
+  return { found, missing };
+}
+
 export type ImportResult = { kind: ParsedMail['kind']; result: string; detail: string; bookingId: string | null };
 
 /** Face (sau anulează) programarea din e-mail. Nu trimite nimic clientului. */
@@ -215,24 +269,44 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
   if (!barber) return out('error', `Nu găsesc frizerul „${p.barber ?? ''}”.`);
 
   const svcs = await env.DB.prepare('SELECT id, name, duration_min, price_bani FROM services').all<Svc>();
-  const matched = p.services.map((n) => matchService(n, svcs.results));
-  const missing = p.services.filter((_, i) => !matched[i]);
-  if (!p.services.length || missing.length) return out('error', `Nu găsesc serviciul „${missing.join(', ') || '(lipsă)'}”.`);
-  const found = matched as Svc[];
+  const { found, missing } = matchServices(p.services, svcs.results);
+  if (!found.length || missing.length) return out('error', `Nu găsesc serviciul „${missing.join(', ') || '(lipsă)'}”.`);
   // Durata frizerului pentru fiecare serviciu, adunată (o programare cu două servicii ține ora pentru amândouă).
-  let minutes = 0;
-  let listBani = 0;
+  // Primul serviciu e cel principal; celelalte se pun ca servicii adăugate la programare (ca în panou).
+  const parts: { s: Svc; min: number; bani: number }[] = [];
   for (const s of found) {
     const own = await env.DB.prepare('SELECT price_bani, duration_min FROM barber_services WHERE barber_id = ? AND service_id = ?')
       .bind(barber.id, s.id)
       .first<{ price_bani: number | null; duration_min: number | null }>();
-    minutes += own?.duration_min ?? s.duration_min;
-    listBani += own?.price_bani ?? s.price_bani;
+    parts.push({ s, min: own?.duration_min ?? s.duration_min, bani: own?.price_bani ?? s.price_bani });
   }
+  const minutes = parts.reduce((a, x) => a + x.min, 0);
+  const listBani = parts.reduce((a, x) => a + x.bani, 0);
+  const extras = parts.slice(1);
   const end = new Date(start.getTime() + minutes * 60_000);
   const price = p.totalBani ?? listBani;
   const extra = found.length > 1 ? ` (${found.map((s) => s.name).join(' + ')})` : '';
   const note = `Din Barberly${extra}`;
+  // Totalul din e-mail mult peste serviciile găsite = probabil un serviciu necitit: se vede în jurnalul din panou.
+  const warn =
+    p.totalBani !== null && p.totalBani - listBani >= 2000
+      ? ` Atenție: în e-mail totalul e ${p.totalBani / 100} lei, dar am găsit doar ${found.map((s) => s.name).join(' + ')} (${listBani / 100} lei). Verifică programarea. E-mail: ${p.services.join(' | ').slice(0, 200)}`
+      : '';
+  const saveExtras = async (bookingId: string) => {
+    await env.DB.prepare('DELETE FROM booking_extras WHERE booking_id = ?').bind(bookingId).run();
+    if (extras.length)
+      await env.DB.batch(
+        extras.map((x) =>
+          env.DB.prepare('INSERT INTO booking_extras (id, booking_id, service_id, duration_min, price_bani) VALUES (?, ?, ?, ?, ?)').bind(
+            newId('bx'),
+            bookingId,
+            x.s.id,
+            x.min,
+            x.bani,
+          ),
+        ),
+      );
+  };
 
   if (p.kind === 'change') {
     // E-mailul de modificare are doar ora nouă: dacă clientul are o singură programare viitoare venită din Barberly, aceea se mută.
@@ -250,9 +324,10 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
       )
         .bind(iso(start), iso(end), barber.id, found[0].id, price, note, refOf(p.phone, start, barber.id), barber.id, id)
         .run();
+      await saveExtras(id);
       await logBookingEvent(env, id, 'barberly_change', { from: prev.results[0].starts_at, to: iso(start) }, null);
       await tellStaff(env, id, 'moved', { fromStart: prev.results[0].starts_at, fromBarberId: prev.results[0].barber_id });
-      return out('updated', '', id);
+      return out('updated', warn.trim(), id);
     }
   }
 
@@ -277,9 +352,10 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
     .bind(id, client.id, barber.id, found[0].id, iso(start), iso(end), price, note, barber.id, refOf(p.phone, start, barber.id), stamp, stamp)
     .run();
   if (!res.meta.changes) return out('duplicate', 'Programarea există deja.');
+  await saveExtras(id);
   await logBookingEvent(env, id, 'barberly_import', {}, null);
   await tellStaff(env, id, 'new');
-  return out('created', overlap ? 'Atenție: se suprapune cu o altă programare a frizerului.' : '', id);
+  return out('created', `${overlap ? 'Atenție: se suprapune cu o altă programare a frizerului.' : ''}${warn}`.trim(), id);
 }
 
 /** Anunțul pe telefon pentru frizer, patron și administrator (doar echipa; clientului nu i se trimite nimic). */
