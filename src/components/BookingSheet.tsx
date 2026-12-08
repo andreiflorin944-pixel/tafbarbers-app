@@ -232,7 +232,7 @@ export function BookingSheet({
           {b.onlinePaid ? (
             <Line
               icon="card-outline"
-              text={b.onlineRefunded ? t("sheet.onlineRefunded", { amount: b.onlinePaid }) : t("sheet.onlinePaidLine", { amount: b.onlinePaid })}
+              text={b.onlineRefunded ? t("sheet.onlineRefunded", { amount: b.onlinePaid }) : b.onlineCredited ? t("sheet.onlineCredited", { amount: b.onlinePaid }) : t("sheet.onlinePaidLine", { amount: b.onlinePaid })}
             />
           ) : null}
           {b.note && !p.bookings_manage ? (

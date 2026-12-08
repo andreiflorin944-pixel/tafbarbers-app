@@ -139,8 +139,17 @@ r = await req('POST', `/bookings/${bk}/pay`, null, ana.tok);
 ok(r.status === 200 && !!r.body.url, 'plata tunsorii: se deschide pagina Stripe');
 s = lastSession();
 ok(s.form['line_items[0][price_data][unit_amount]'] === String(price * 100) && metaOf(s.form).kind === 'booking', `Stripe primește prețul tunsorii (${price} lei)`);
+// Anunțul pentru proprietar la plată: SMS pe numărul pus în Setări → Plăți online, plus e-mail (push doar dacă are aplicația echipei).
+r = await req('PUT', '/admin/payments/alert', { phone: '0740 111 222', sms: true, email: true, push: true }, at);
+ok(r.status === 200 && r.body.phone === '+40740111222', `anunț la plată: număr salvat (${r.body?.phone})`);
+r = await req('PUT', '/admin/payments/alert', { phone: 'abc' }, at);
+ok(r.status === 400, 'anunț la plată: număr greșit refuzat');
 r = await webhook(paidSession(price * 100));
 ok(r.body.result === 'booking_paid', `webhook: tunsoare plătită (${r.body.result})`);
+r = await req('GET', '/admin/messages', null, at);
+const alerts = (r.body ?? []).filter((m) => m.kind === 'staff_paid');
+ok(alerts.some((m) => m.channel === 'sms' && m.recipient === '+40740111222'), 'anunț la plată: SMS către proprietar');
+ok(alerts.some((m) => m.channel === 'email'), 'anunț la plată: e-mail către proprietar');
 r = await req('GET', '/admin/bookings?start=' + day + 'T00:00:00Z&end=' + day + 'T23:59:59Z', null, at);
 const list = Array.isArray(r.body) ? r.body : r.body?.bookings ?? [];
 const seen = list.find((x) => x.id === bk);
@@ -151,7 +160,42 @@ const refundsBefore = calls.filter((c) => c.path === '/v1/refunds').length;
 r = await req('POST', `/bookings/${bk}/cancel`, null, ana.tok);
 if (r.status === 404) r = await req('DELETE', `/bookings/${bk}`, null, ana.tok);
 ok(r.status === 200, `clientul anulează tunsoarea plătită (${r.status})`);
-ok(calls.filter((c) => c.path === '/v1/refunds').length === refundsBefore + 1, 'banii se returnează singuri pe card la anulare');
+ok(calls.filter((c) => c.path === '/v1/refunds').length === refundsBefore, 'la anulare banii NU se returnează singuri pe card');
+r = await req('GET', '/me', null, ana.tok);
+ok(r.body.credit === price, `banii rămân sold în contul clientului (${r.body.credit} lei)`);
+r = await req('GET', `/admin/bookings/${bk}`, null, at);
+ok(r.status !== 200 || r.body.onlineCredited === true, 'panou: programarea anulată arată „trecută în sold”');
+// Programarea următoare se plătește singură din sold.
+let slot2;
+for (let i = 0; i < 60 && !slot2; i++) {
+  const d2 = new Date(Date.now() + (3 + Math.floor(Math.random() * 60)) * 86400000).toISOString().slice(0, 10);
+  const fr = await req('GET', `/availability?serviceId=svc-classic&barberId=barber-andrei&day=${d2}`);
+  const free = Array.isArray(fr.body) ? fr.body : [];
+  slot2 = free[Math.floor(Math.random() * free.length)];
+}
+r = await req('POST', '/bookings', { serviceId: 'svc-classic', barberId: 'barber-andrei', start: slot2?.start }, ana.tok);
+const bk2 = r.body.id ?? r.body.booking?.id;
+ok((r.body.onlinePaid ?? r.body.booking?.onlinePaid) === price, `programarea nouă e plătită din sold (${r.body.onlinePaid ?? r.body.booking?.onlinePaid})`);
+r = await req('GET', '/me', null, ana.tok);
+ok(!r.body.credit, 'soldul s-a folosit');
+r = await req('POST', `/bookings/${bk2}/pay`, null, ana.tok);
+ok(r.status === 409 && r.body.error === 'booking_paid', 'programarea plătită din sold nu se mai plătește încă o dată');
+// Anulată din panou: soldul revine; doar proprietarul îl returnează pe card (returnare parțială în Stripe, cu suma).
+r = await req('PATCH', `/admin/bookings/${bk2}`, { status: 'cancelled' }, at);
+ok(r.status === 200, 'salonul anulează programarea plătită din sold');
+r = await req('GET', '/me', null, ana.tok);
+ok(r.body.credit === price, 'soldul revine în cont');
+r = await req('GET', '/admin/payments?status=credit', null, at);
+const cp = r.body.items?.find((x) => x.credit === price && x.clientId);
+ok(!!cp && r.body.totals.credit >= price, `Plăți online → „Sold în cont” arată plata (${cp?.credit} lei)`);
+const before2 = calls.filter((c) => c.path === '/v1/refunds').length;
+r = await req('POST', `/admin/payments/${cp?.id}/refund-credit`, null, at);
+const rf = calls.filter((c) => c.path === '/v1/refunds').at(-1);
+ok(r.status === 200 && r.body.refunded === price * 100 && calls.filter((c) => c.path === '/v1/refunds').length === before2 + 1 && rf.form.amount === String(price * 100), `proprietarul returnează pe card ${price} lei`);
+r = await req('GET', '/me', null, ana.tok);
+ok(!r.body.credit, 'după returnare soldul e 0');
+r = await req('POST', `/admin/payments/${cp?.id}/refund-credit`, null, at);
+ok(r.status === 409, 'a doua returnare: refuzată (fără sold)');
 
 // --- 3. Abonament fix, cu plată lunară automată ---
 r = await req('POST', '/admin/plans', { name: `Lunar test ${rnd()}`, price: 150, periodDays: 30, cuts: 4, serviceIds: [] }, at);

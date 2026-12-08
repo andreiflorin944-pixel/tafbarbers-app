@@ -515,6 +515,19 @@ export function BookingPanel({
           {b.requestOutcome === 'refused' ? <div className="muted small">Cerere refuzată{b.refuseReason ? `: ${b.refuseReason}` : '.'}</div> : null}
           {b.requestOutcome === 'expired' ? <div className="muted small">Cererea a expirat: nimeni n-a răspuns până la ora programării.</div> : null}
 
+          {b.onlinePaid && !b.onlineRefunded && b.status !== 'cancelled' ? (
+            <div className="paid-banner">
+              💳 <b>Plătit cu cardul: {lei(b.onlinePaid)}</b>
+              <div className="small">
+                {b.onlinePaid >= b.price ? 'Nu se mai încasează la salon.' : `Rămâne de încasat la salon: ${lei(b.price - b.onlinePaid)}.`} Dacă se anulează, banii rămân sold în contul
+                clientului.
+              </div>
+            </div>
+          ) : null}
+          {b.onlineCredited ? (
+            <div className="muted small">Anulată: plata de {lei(b.onlinePaid ?? 0)} a rămas sold în contul clientului (se folosește la următoarea programare).</div>
+          ) : null}
+          {b.onlinePaid && b.onlineRefunded ? <div className="muted small">Plata de {lei(b.onlinePaid)} a fost returnată pe card.</div> : null}
           <div className="drawer-card bk-sum">
             <div className="muted small">
               <Icon name="calendar" size={14} /> {effStart ? `${dayOf(effStart).split('-').reverse().join('.')} · ${time(effStart)} – ${time(effEnd)}` : 'alege ora'}
@@ -530,7 +543,7 @@ export function BookingPanel({
             <div className="muted small">
               {durMin} min total · 1 serviciu
               {b.payment ? ` · ${b.payment === 'subscription' ? 'pe abonament' : b.payMethod === 'app' && b.payDue ? `are de plătit ${lei(b.payDue)} în aplicație` : `a plătit ${lei(b.paidAmount ?? b.price)}`}` : ''}
-              {b.onlinePaid && !b.onlineRefunded ? ` · plătită online ${lei(b.onlinePaid)}` : ''}
+              {b.onlinePaid && !b.onlineRefunded && !b.onlineCredited && b.status !== 'cancelled' ? ` · plătită online ${lei(b.onlinePaid)}` : ''}
               {b.gifts?.length ? ` · cadou: ${b.gifts.map((g) => g.name).join(', ')}` : ''}
               {b.debtLeft ? ` · rest de plată ${lei(b.debtLeft)}, neîncasat` : ''}
             </div>

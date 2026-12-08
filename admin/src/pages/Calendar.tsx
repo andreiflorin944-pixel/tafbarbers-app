@@ -414,6 +414,11 @@ export function CalendarPage({ me }: { me: Me }) {
         <b>
           {x.status === 'completed' ? '✓ ' : x.status === 'no_show' ? '✗ ' : ''}
           {x.clientBirthday ? '🕯️ ' : ''}
+          {x.onlinePaid && !x.onlineRefunded && x.status !== 'cancelled' ? (
+            <span className="cal-paid" title={`Plătită cu cardul: ${x.onlinePaid} lei. Nu se mai încasează la salon.`}>
+              💳 Plătit
+            </span>
+          ) : null}
           {x.lateMin && x.status === 'confirmed' ? <span className="cal-late" title={x.lateNote || 'Clientul întârzie'}>⏰ +{x.lateMin}′ </span> : null}
           {!x.lateMin && x.lateNote && x.status === 'confirmed' ? <span className="cal-late" title={x.lateNote}>💬 </span> : null}
           {x.clientName || x.clientPhone}

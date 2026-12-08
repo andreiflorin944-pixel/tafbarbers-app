@@ -1,5 +1,5 @@
 import { BOOKING_SELECT, freedSlot } from './bookings';
-import { refundBooking } from './payments';
+import { creditBooking, refundClientCredits } from './payments';
 import { cancelClientRecurring } from './recurring';
 import type { Cell } from './xlsx';
 import { booking, client, type BookingRow, type ClientRow } from './db';
@@ -116,11 +116,13 @@ export async function deleteClient(env: Env, id: string) {
   ]);
   for (const b of future.results) {
     try {
-      await refundBooking(env, b.id);
+      await creditBooking(env, b.id, 'Cont șters');
     } catch (e) {
-      console.error('refund on delete', b.id, e);
+      console.error('credit on delete', b.id, e);
     }
   }
+  // Contul nu mai există: soldul (inclusiv din anulări mai vechi) se returnează pe card.
+  await refundClientCredits(env, id);
   // O singură verificare pe zi.
   const days = new Map(future.results.map((b) => [localDay(env.TIMEZONE, new Date(b.starts_at)), b.starts_at]));
   for (const start of days.values()) await freedSlot(env, start);

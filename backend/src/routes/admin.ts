@@ -25,7 +25,8 @@ import {
   verifyPassword,
 } from '../auth';
 import { acceptRequest, BOOKING_SELECT, cancelBooking, cancelPayRequest, createBooking, editBooking, getBooking, HOLDS_SLOT, logBookingEvent, pendingRequests, recentLate, refuseRequest, sendPayRequest, type BookingEdit } from '../bookings';
-import { listPayments, markRefunded, onlinePaymentsOn, paymentsStatus, publicBase, refundOrFlag, retryRefund } from '../payments';
+import { getPaymentAlert, savePaymentAlert } from '../paymentAlert';
+import { clientCredit, refundCredit, listPayments, markRefunded, onlinePaymentsOn, paymentsStatus, publicBase, refundOrFlag, retryRefund } from '../payments';
 import {
   barber,
   booking,
@@ -1969,7 +1970,7 @@ adminRoutes.get('/clients/:id/wallet', async (c) => {
   const gifts = (await clientGiftCards(c, id, r.phone)).filter(
     (g) => g.status === 'active' && g.balance > 0 && (g.role === 'received' || g.forSelf) && (!g.expiresAt || g.expiresAt > now),
   );
-  return c.json({ subscriptions: subs, giftCards: gifts, debts: await clientDebts(c.env, id, true) });
+  return c.json({ subscriptions: subs, giftCards: gifts, debts: await clientDebts(c.env, id, true), credit: (await clientCredit(c.env, id)) / 100 });
 });
 
 /**
@@ -2835,6 +2836,10 @@ adminRoutes.get('/reports/:kind', async (c) => {
 /** Starea plății online pentru Setări: ce secrete lipsesc (doar da/nu), test sau live, adresa webhook-ului și ultimul webhook primit. */
 adminRoutes.get('/payments/status', ownerOnly, async (c) => c.json(await paymentsStatus(c.env, c.req.url)));
 
+/** Anunțul la fiecare plată cu cardul (push, e-mail, SMS către proprietar): setările. */
+adminRoutes.get('/payments/alert', ownerOnly, async (c) => c.json(await getPaymentAlert(c.env)));
+adminRoutes.put('/payments/alert', ownerOnly, async (c) => c.json(await savePaymentAlert(c.env, await c.req.json().catch(() => ({})))));
+
 /** GET /payments?from=AAAA-LL-ZZ&to=…&status=paid|refunded|to_refund&kind=booking|order|gift|sub — plățile online, cu totaluri. */
 adminRoutes.get('/payments', async (c) => {
   const a = c.get('admin');
@@ -2860,6 +2865,9 @@ adminRoutes.post('/payments/:id/refunded', ownerOnly, async (c) => {
   await markRefunded(c.env, c.req.param('id')!, c.get('admin').adminId);
   return c.json({ ok: true });
 });
+
+/** Doar proprietarul: returnează pe card soldul rămas din plată (după o anulare). Banii nu se mai returnează singuri. */
+adminRoutes.post('/payments/:id/refund-credit', ownerOnly, async (c) => c.json(await refundCredit(c.env, c.req.param('id')!, c.get('admin').adminId)));
 
 /** Încearcă din nou returnarea automată (ex. după ce s-a pus cheia Stripe sau Stripe a fost indisponibil). */
 adminRoutes.post('/payments/:id/retry', ownerOnly, async (c) => c.json({ refunded: await retryRefund(c.env, c.req.param('id')!) }));

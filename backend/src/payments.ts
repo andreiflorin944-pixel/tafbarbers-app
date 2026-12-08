@@ -2,6 +2,7 @@ import { newId, timingSafeEqual } from './auth';
 import { getSetting, setSetting } from './db';
 import { HttpError, onlinePaymentsOn, type Env } from './env';
 import { activateGiftCard } from './growth';
+import { alertPayment } from './paymentAlert';
 import { activateSubscription } from './subscriptions';
 import { iso } from './time';
 
@@ -165,7 +166,20 @@ export async function recordPayment(
     throw e;
   }
   if (out.clientId) await env.DB.prepare('UPDATE online_payments SET client_id = ? WHERE id = ?').bind(out.clientId, id).run();
-  if (out.ok) return out.result;
+  if (!out.ok && p.kind === 'booking' && (out.clientId ?? p.clientId)) {
+    // Programare: banii nu se returnează singuri (doar proprietarul îi returnează, din panou). Rămân sold în contul clientului.
+    console.error('stripe: booking payment kept as credit', p.ref, out.reason);
+    await env.DB.prepare('UPDATE online_payments SET credit_bani = amount_bani, note = ? WHERE id = ?')
+      .bind(`${out.reason}: banii au rămas sold în contul clientului`.slice(0, 300), id)
+      .run();
+    await alertPayment(env, { kind: p.kind, ref: p.ref, clientId: out.clientId ?? p.clientId, amount: p.amount, credit: true });
+    return out.result ?? 'credited';
+  }
+  if (out.ok) {
+    // Anunțul pentru proprietar (push, e-mail, SMS): o singură dată, doar pentru plata nouă păstrată.
+    await alertPayment(env, { kind: p.kind, ref: p.ref, clientId: out.clientId ?? p.clientId, amount: p.amount, renewal: p.renewal });
+    return out.result;
+  }
   // Banii nu rămân la noi fără nimic în schimb: returnare automată sau, dacă nu se poate, „de returnat” în panou.
   console.error('stripe: payment refused', p.kind, p.ref, out.reason);
   const refunded = await refundPayment(env, id, out.reason);
@@ -265,6 +279,8 @@ type PaymentRow = {
   amount_bani: number;
   status: 'paid' | 'refunded' | 'to_refund';
   note: string;
+  credit_bani: number;
+  refunded_bani: number;
   created_at: string;
   refunded_at: string | null;
   refunded_by: string | null;
@@ -338,6 +354,118 @@ export async function refundFor(env: Env, kind: Kind, ref: string, reason: strin
   return { refunded, flagged: r.results.length - refunded };
 }
 
+/**
+ * Programare plătită (cu cardul sau din sold) și anulată: banii NU se returnează singuri pe card, ci rămân sold în contul clientului
+ * și se folosesc singuri la următoarea programare. Doar proprietarul îi returnează, din panou (Plăți online → „Returnează pe card”).
+ * Întoarce suma trecută în sold (bani).
+ */
+export async function creditBooking(env: Env, bookingId: string, reason = 'Programare anulată'): Promise<number> {
+  const b = await env.DB.prepare('SELECT online_paid_bani, online_payment_ref FROM bookings WHERE id = ?')
+    .bind(bookingId)
+    .first<{ online_paid_bani: number | null; online_payment_ref: string | null }>();
+  if (!b?.online_paid_bani || !b.online_payment_ref) return 0;
+  const pay = await env.DB.prepare(`SELECT id FROM online_payments WHERE (payment_intent = ?1 OR session_id = ?1) AND status != 'refunded' LIMIT 1`)
+    .bind(b.online_payment_ref)
+    .first<{ id: string }>();
+  if (!pay) return 0;
+  // Marcat întâi pe programare: o anulare repetată nu adaugă soldul de două ori.
+  const now = iso(new Date());
+  const m = await env.DB.prepare('UPDATE bookings SET online_credited_at = ? WHERE id = ? AND online_credited_at IS NULL AND online_refunded_at IS NULL AND online_paid_bani > 0')
+    .bind(now, bookingId)
+    .run();
+  if (!m.meta.changes) return 0;
+  await env.DB.prepare('UPDATE online_payments SET credit_bani = min(amount_bani - refunded_bani, credit_bani + ?), note = ? WHERE id = ?')
+    .bind(b.online_paid_bani, `${reason}: banii au rămas sold în contul clientului`.slice(0, 300), pay.id)
+    .run();
+  return b.online_paid_bani;
+}
+
+/**
+ * Programare nouă (confirmată) a unui client cu sold: soldul plătește programarea (cât ajunge), iar ea apare „💳 Plătit”.
+ * Se folosește cea mai veche plată cu sold. Întoarce suma folosită (bani).
+ */
+export async function applyCredit(env: Env, bookingId: string): Promise<number> {
+  const b = await env.DB.prepare('SELECT client_id, price_bani, status, online_paid_bani FROM bookings WHERE id = ?')
+    .bind(bookingId)
+    .first<{ client_id: string; price_bani: number; status: string; online_paid_bani: number | null }>();
+  if (!b || b.status !== 'confirmed' || b.online_paid_bani || !(b.price_bani > 0)) return 0;
+  const c = await env.DB.prepare(
+    `SELECT id, payment_intent, session_id, credit_bani FROM online_payments WHERE client_id = ? AND credit_bani > 0 AND status = 'paid' ORDER BY created_at LIMIT 1`,
+  )
+    .bind(b.client_id)
+    .first<{ id: string; payment_intent: string | null; session_id: string; credit_bani: number }>();
+  if (!c) return 0;
+  const use = Math.min(c.credit_bani, b.price_bani);
+  const took = await env.DB.prepare('UPDATE online_payments SET credit_bani = credit_bani - ? WHERE id = ? AND credit_bani >= ?').bind(use, c.id, use).run();
+  if (!took.meta.changes) return 0;
+  const set = await env.DB.prepare('UPDATE bookings SET online_paid_bani = ?, online_payment_ref = ?, online_credited_at = NULL WHERE id = ? AND online_paid_bani IS NULL')
+    .bind(use, c.payment_intent ?? c.session_id, bookingId)
+    .run();
+  if (!set.meta.changes) {
+    await env.DB.prepare('UPDATE online_payments SET credit_bani = credit_bani + ? WHERE id = ?').bind(use, c.id).run();
+    return 0;
+  }
+  return use;
+}
+
+/** Soldul unui client (bani): plățile cu cardul rămase nefolosite după anulări. */
+export async function clientCredit(env: Env, clientId: string): Promise<number> {
+  const r = await env.DB.prepare(`SELECT coalesce(sum(credit_bani), 0) AS s FROM online_payments WHERE client_id = ? AND credit_bani > 0 AND status = 'paid'`)
+    .bind(clientId)
+    .first<{ s: number }>();
+  return r?.s ?? 0;
+}
+
+/**
+ * Din panou (doar proprietarul) sau la ștergerea contului: returnează pe card soldul rămas dintr-o plată (returnare parțială în Stripe).
+ * Aruncă dacă Stripe refuză; atunci soldul rămâne neschimbat.
+ */
+export async function refundCredit(env: Env, id: string, by: string): Promise<{ refunded: number }> {
+  const p = await env.DB.prepare('SELECT * FROM online_payments WHERE id = ?').bind(id).first<PaymentRow>();
+  if (!p) throw new HttpError(404, 'not_found');
+  if (p.status !== 'paid' || !(p.credit_bani > 0)) throw new HttpError(409, 'no_credit');
+  if (!env.STRIPE_SECRET_KEY) throw new HttpError(409, 'payments_off');
+  const pi = p.payment_intent ?? (p.invoice_id ? await invoicePaymentIntent(env, p.invoice_id).catch(() => null) : null);
+  if (!pi?.startsWith('pi_')) throw new HttpError(409, 'refund_failed');
+  const amount = p.credit_bani;
+  const r = await stripePost(
+    env,
+    '/v1/refunds',
+    new URLSearchParams({ payment_intent: pi, amount: String(amount), 'metadata[payment]': id, 'metadata[kind]': p.kind, 'metadata[ref]': p.ref }),
+    `credit-refund-${id}-${p.refunded_bani}-${amount}`,
+  ).catch(() => null);
+  if (!r?.ok) {
+    console.error('stripe credit refund', id, r?.status, r?.json?.error?.message);
+    throw new HttpError(409, 'refund_failed');
+  }
+  const now = iso(new Date());
+  const full = p.refunded_bani + amount >= p.amount_bani;
+  await env.DB.prepare(
+    `UPDATE online_payments SET credit_bani = credit_bani - ?, refunded_bani = refunded_bani + ?, refunded_at = ?, refunded_by = ?, refund_ref = ?,
+       status = CASE WHEN ? THEN 'refunded' ELSE status END, note = ? WHERE id = ?`,
+  )
+    .bind(amount, amount, now, by, r.json?.id ?? null, full ? 1 : 0, `Returnat pe card: ${(amount / 100).toFixed(2).replace('.', ',')} lei`, id)
+    .run();
+  // Programările anulate a căror plată era în sold: acum apar „returnată pe card”.
+  await env.DB.prepare('UPDATE bookings SET online_refunded_at = ? WHERE online_credited_at IS NOT NULL AND online_refunded_at IS NULL AND online_payment_ref IN (?, ?)')
+    .bind(now, pi, p.session_id)
+    .run();
+  return { refunded: amount };
+}
+
+/** Contul se șterge: soldul rămas se returnează pe card (nu putem păstra banii unui cont șters). Ce nu merge rămâne „de returnat”. */
+export async function refundClientCredits(env: Env, clientId: string) {
+  const r = await env.DB.prepare(`SELECT id FROM online_payments WHERE client_id = ? AND credit_bani > 0 AND status = 'paid'`).bind(clientId).all<{ id: string }>();
+  for (const p of r.results) {
+    try {
+      await refundCredit(env, p.id, 'stripe');
+    } catch (e) {
+      console.error('refund credit on delete', p.id, e);
+      await env.DB.prepare(`UPDATE online_payments SET status = 'to_refund', note = 'Cont șters: soldul trebuie returnat pe card' WHERE id = ?`).bind(p.id).run();
+    }
+  }
+}
+
 /** Returnează plata online a unei programări anulate. Întoarce true dacă totul s-a returnat. */
 export async function refundBooking(env: Env, bookingId: string, reason = 'Programare anulată'): Promise<boolean> {
   const r = await refundFor(env, 'booking', bookingId, reason);
@@ -379,9 +507,11 @@ export const PAY_STATUS: Record<PaymentRow['status'], string> = { paid: 'Plătit
 
 /** Plățile online dintr-o perioadă (date ISO), cele mai noi primele, cu totaluri. `contacts` = include telefonul clientului. */
 export async function listPayments(env: Env, f: { start: string; end: string; status?: string; kind?: string; contacts: boolean }) {
-  const where = ['p.created_at >= ?', 'p.created_at < ?'];
-  const vals: unknown[] = [f.start, f.end];
-  if (f.status && f.status in PAY_STATUS) where.push('p.status = ?'), vals.push(f.status);
+  // „Sold în cont”: toate plățile cu sold nefolosit, oricât de vechi.
+  const credit = f.status === 'credit';
+  const where = credit ? [`p.status = 'paid'`, 'p.credit_bani > 0'] : ['p.created_at >= ?', 'p.created_at < ?'];
+  const vals: unknown[] = credit ? [] : [f.start, f.end];
+  if (!credit && f.status && f.status in PAY_STATUS) where.push('p.status = ?'), vals.push(f.status);
   if (f.kind && KINDS.includes(f.kind as Kind)) where.push('p.kind = ?'), vals.push(f.kind);
   const r = await env.DB.prepare(
     `SELECT p.*, c.name AS client_name, c.phone AS client_phone, s.name AS service_name, b.starts_at AS booking_start, sb.name AS sub_name, g.code AS gift_code,
@@ -414,6 +544,9 @@ export async function listPayments(env: Env, f: { start: string; end: string; st
     clientName: p.client_name ?? '',
     ...(f.contacts && { clientPhone: p.client_phone?.startsWith('deleted:') ? '' : (p.client_phone ?? '') }),
     amount: p.amount_bani / 100,
+    // Sold rămas în contul clientului din această plată (după o anulare) și cât s-a returnat deja pe card.
+    credit: p.credit_bani / 100,
+    refundedAmount: p.refunded_bani / 100,
     status: p.status,
     note: p.note,
     // Referința Stripe: plata (pi_…) dacă o avem, altfel sesiunea (cs_…).
@@ -426,7 +559,7 @@ export async function listPayments(env: Env, f: { start: string; end: string; st
   const sum = (st: string) => items.filter((x) => x.status === st).reduce((n, x) => n + Math.round(x.amount * 100), 0) / 100;
   return {
     items,
-    totals: { count: items.length, paid: sum('paid'), refunded: sum('refunded'), toRefund: sum('to_refund'), toRefundCount: items.filter((x) => x.status === 'to_refund').length },
+    totals: { credit: items.filter((x) => x.status === 'paid').reduce((n, x) => n + Math.round(x.credit * 100), 0) / 100, count: items.length, paid: sum('paid'), refunded: sum('refunded'), toRefund: sum('to_refund'), toRefundCount: items.filter((x) => x.status === 'to_refund').length },
   };
 }
 

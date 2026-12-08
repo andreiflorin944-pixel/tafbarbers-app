@@ -152,6 +152,8 @@ const MESSAGES: Record<string, string> = {
   location_required: 'Alege locația.',
   invalid_duration: 'Durata trebuie să fie între 5 și 480 de minute.',
   invalid_price: 'Prețul nu e corect.',
+  no_credit: 'Plata nu mai are sold de returnat. Reîncarcă pagina.',
+  refund_failed: 'Stripe n-a acceptat returnarea. Încearcă din nou peste câteva minute sau returnează din contul Stripe.',
   package_value_required: 'Scrie valoarea pachetului (prețul normal, ex. 180).',
   package_price_too_high: 'Prețul de ofertă trebuie să fie mai mic decât valoarea pachetului.',
   package_name_required: 'Scrie numele pachetului.',
@@ -512,6 +514,7 @@ export type Booking = {
   debtLeft?: number | null;
   onlinePaid?: number | null; // plătită cu cardul din aplicație, înainte de vizită
   onlineRefunded?: boolean;
+  onlineCredited?: boolean; // anulată: plata a rămas sold în contul clientului
   payMethod?: string | null; // cash | card | transfer | online | app (= plata cerută în aplicație, încă neplătită)
   payRequest?: number | null; // suma cerută clientului în aplicație
   payDue?: number | null; // cât mai are clientul de plătit din aplicație

@@ -7,7 +7,7 @@ import { activeSeason, seasonTexts } from '../seasonCampaign';
 import { myRaffle } from '../raffle';
 import { BOOKING_SELECT, cancelBooking, createBooking, reportLate } from '../bookings';
 import { booking, client, emailTaken, getBusiness, type BookingRow, type ClientRow } from '../db';
-import { createCheckout, publicBase } from '../payments';
+import { clientCredit, createCheckout, publicBase } from '../payments';
 import { HttpError, type AppEnv } from '../env';
 import { iso } from '../time';
 import { attributeQr } from '../qr';
@@ -39,7 +39,7 @@ clientRoutes.get('/me', async (c) => {
   await c.env.DB.prepare('UPDATE clients SET last_active_at = ? WHERE id = ? AND (last_active_at IS NULL OR last_active_at < ?)').bind(iso(new Date()), r.id, today).run();
   // `legalPending`: aplicația îi arată termenii și politica de derulat, bifat și semnat înainte de orice altceva.
   // `socialPromoClaimed`: și-a deblocat deja reducerea „Urmărește-ne pe rețele” (o singură dată pe cont).
-  return c.json({ ...client(r), socialPromoClaimed: !!(r as { social_promo_at?: string | null }).social_promo_at, legalPending: await legalPending(c.env, r.id) });
+  return c.json({ ...client(r), socialPromoClaimed: !!(r as { social_promo_at?: string | null }).social_promo_at, legalPending: await legalPending(c.env, r.id), credit: (await clientCredit(c.env, r.id)) / 100 });
 });
 
 /** Semnarea termenilor și a politicii (cont vechi, client adăugat din panou sau documente actualizate). */

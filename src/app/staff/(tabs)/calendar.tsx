@@ -385,6 +385,11 @@ export default function StaffCalendar() {
                         ) : null}
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                           {x.clientBirthday ? <Candle size={14} /> : null}
+                          {x.onlinePaid && !x.onlineRefunded && x.status !== 'cancelled' ? (
+                            <View style={s.paidPill}>
+                              <Text style={s.paidPillText}>💳 {t('cal.paid')}</Text>
+                            </View>
+                          ) : null}
                           {x.lateMin && x.status === 'confirmed' ? <Text style={[s.bName, { color: colors.gold }]}>⏰+{x.lateMin}′</Text> : null}
                           {!x.lateMin && x.lateNote && x.status === 'confirmed' ? <Text style={s.bName}>💬</Text> : null}
                           <Text style={[s.bName, { flexShrink: 1 }]} numberOfLines={1}>
@@ -631,6 +636,8 @@ const s = StyleSheet.create({
   blockHit: { position: 'absolute', left: 3, right: 3, borderRadius: 4, paddingHorizontal: 6, paddingTop: 3, overflow: 'hidden' },
   blockText: { color: colors.text, fontSize: 12, fontWeight: '700' },
   bName: { color: colors.text, fontWeight: '800', fontSize: 14 },
+  paidPill: { backgroundColor: '#1f9d55', borderRadius: 999, paddingHorizontal: 5, paddingVertical: 0 },
+  paidPillText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   bLine: { color: ink(0.85), fontSize: 12, marginTop: 1 },
   now: { position: 'absolute', left: 0, right: 0, height: 2, backgroundColor: colors.danger },
   nowPill: { position: 'absolute', left: 3, right: 3, height: 18, borderRadius: 6, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center' },
