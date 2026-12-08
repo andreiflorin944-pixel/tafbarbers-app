@@ -2,9 +2,10 @@ import { packageWindowFor } from './giftPackage';
 import type { Env } from './env';
 import { HttpError } from './env';
 import { getBusiness } from './db';
-import { iso, localToUtc, weekdayOf } from './time';
+import { iso, localToUtc } from './time';
 import { blocksForDay, blocksTime } from './blocks';
 import { isClubMember } from './subscriptions';
+import { hoursOnDay } from './dayHours';
 
 /** `membersOnly`: ora cade în intervalul „Doar membri TAF Club” (o văd doar membrii și echipa). */
 export type Slot = { start: string; end: string; barberId: string; membersOnly?: boolean };
@@ -106,7 +107,6 @@ export async function availability(
 
   const dayStart = localToUtc(tz, opts.day, 0);
   const dayEnd = localToUtc(tz, opts.day, 24 * 60);
-  const wd = weekdayOf(opts.day);
   const step = (biz.slotStepMin ?? 15) * 60_000;
   // Clienții nu pot lua ore trecute sau prea apropiate; panoul (`anyTime`) poate programa și acum, și în trecut.
   const earliest = opts.anyTime ? -Infinity : Date.now() + (biz.minLeadMin ?? 0) * 60_000;
@@ -116,9 +116,8 @@ export async function availability(
     env.DB.prepare(`SELECT barber_id, duration_min FROM barber_services WHERE service_id = ? AND duration_min IS NOT NULL AND barber_id IN (${ph})`)
       .bind(opts.serviceId, ...barbers)
       .all<{ barber_id: string; duration_min: number }>(),
-    env.DB.prepare(`SELECT barber_id, start_min, end_min FROM working_hours WHERE weekday = ? AND barber_id IN (${ph})`)
-      .bind(wd, ...barbers)
-      .all<{ barber_id: string; start_min: number; end_min: number }>(),
+    // Programul zilei: cel special pus pe data asta (ex. o duminică lucrătoare), altfel cel săptămânal.
+    hoursOnDay(env, opts.day, barbers).then((results) => ({ results })),
     env.DB.prepare(
       `SELECT id, barber_id, starts_at, ends_at FROM bookings
        WHERE status IN ('confirmed','requested') AND barber_id IN (${ph}) AND starts_at < ? AND ends_at > ?`,

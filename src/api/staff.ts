@@ -329,6 +329,8 @@ export type StaffBarber = {
   /** Culoarea frizerului în calendar (aleasă în panou → Frizeri), ex. „#F28C28”. */
   color?: string | null;
   hours: Array<{ weekday: number; start: number; end: number }>; // minute de la miezul nopții
+  /** Zilele cu program special (panou → Program pe zile); hours gol = zi liberă. */
+  dayHours?: Array<{ day: string; hours: Array<{ start: number; end: number }> }>;
   /** Albumul cu lucrări (cele mai noi întâi). */
   album?: AlbumPhoto[];
 };
@@ -420,3 +422,9 @@ export type ReportMeta = { kind: string; title: string; range: 'day' | 'period' 
 export type ReportCol = { key: string; label: string; type: 'text' | 'int' | 'money' | 'pct' | 'date' | 'datetime' };
 export type ReportBalance = { cash: number; card: number; other: number; closed: number; openCount: number; openAmount: number; all: number };
 export type Report = { kind: string; title: string; from: string; to: string; columns: ReportCol[]; rows: Record<string, string | number | null>[]; totals: Record<string, string | number | null> | null; balance?: ReportBalance };
+
+/** Programul frizerului într-o zi (AAAA-LL-ZZ): cel special pus pe dată, altfel cel săptămânal. */
+export function hoursOn(b: Pick<StaffBarber, 'hours' | 'dayHours'>, day: string, weekday: number) {
+  const own = b.dayHours?.find((x) => x.day === day);
+  return own ? own.hours.map((h) => ({ weekday, start: h.start, end: h.end })) : b.hours.filter((h) => h.weekday === weekday);
+}

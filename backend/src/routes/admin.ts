@@ -11,7 +11,8 @@ import { announceAdmin } from '../announce';
 import { captchaAdmin, requireCaptcha } from '../captcha';
 import { checkCode, issueCode, useCode } from '../otp';
 import { clearFailures, failWrongPassword, loginKeys, recordFailure, throwIfLocked } from '../clientPassword';
-import { barberHours, bookingsBrief, hoursConflicts, overlapping } from '../scheduleConflicts';
+import { barberHours, bookingsBrief, dayConflicts, hoursConflicts, overlapping } from '../scheduleConflicts';
+import { cleanIntervals, dayOverrides, formatIntervals, hoursOnDay } from '../dayHours';
 import {
   createSession,
   deleteSession,
@@ -798,7 +799,8 @@ function serviceValues(b: ServiceInput, create: boolean) {
 const BARBER_SELECT = `SELECT b.*, ${BARBER_SERVICE_COLS}, ${BARBER_ALBUM_COL} FROM barbers b`;
 
 adminRoutes.get('/barbers', async (c) => {
-  const [r, h] = await Promise.all([
+  const now = localDay(c.env.TIMEZONE, new Date());
+  const [r, h, special] = await Promise.all([
     (ownLocation(c)
       ? c.env.DB.prepare(`${BARBER_SELECT} WHERE b.location_id = ? ORDER BY b.sort, b.name`).bind(ownLocation(c))
       : c.env.DB.prepare(`${BARBER_SELECT} ORDER BY b.sort, b.name`)
@@ -809,6 +811,7 @@ adminRoutes.get('/barbers', async (c) => {
       start_min: number;
       end_min: number;
     }>(),
+    dayOverrides(c.env, addDays(now, -62), addDays(now, 400)),
   ]);
   return c.json(
     await withTranslations(
@@ -816,6 +819,8 @@ adminRoutes.get('/barbers', async (c) => {
       r.results.map((b) => ({
         ...barber(b),
         hours: h.results.filter((x) => x.barber_id === b.id).map((x) => ({ weekday: x.weekday, start: x.start_min, end: x.end_min })),
+        // Zilele cu program special (ex. o duminică lucrătoare, o zi liberă), de acum 2 luni până peste un an.
+        dayHours: special.get(b.id) ?? [],
       })),
       ['role', 'bio'],
     ),
@@ -904,6 +909,40 @@ adminRoutes.patch('/barbers/:id', ownerOnly, async (c) => {
   // Programul s-a schimbat: poate s-au eliberat ore pentru lista de așteptare.
   if (b.hours || b.serviceIds || b.durations || b.active || b.locationId) await waitlistNow(c.env);
   return c.json({ ok: true, movedBookings, affected: await bookingsBrief(c.env, moved) });
+});
+
+/**
+ * Programul unui frizer pe o zi anume (ca „Program de lucru personalizat” din Barberly), ex. o duminică lucrătoare.
+ * Corp: { hours: [{start,end}] } = program special (minute), { off: true } = zi liberă, { reset: true } = ca de obicei.
+ * Se aplică peste tot: orele libere din aplicație și site, calendarul, aplicația echipei, Tafi.
+ * Proprietarul pentru oricine; frizerul doar pentru el (ca la pauze și concedii).
+ */
+adminRoutes.put('/barbers/:id/day/:day', async (c) => {
+  need(c, 'timeoff');
+  const scoped = timeOffScope(c);
+  const id = c.req.param('id')!;
+  const day = c.req.param('day')!;
+  if (scoped && scoped !== id) throw new HttpError(403, 'forbidden');
+  if (!isDay(day)) throw new HttpError(400, 'invalid_day');
+  if (!(await c.env.DB.prepare('SELECT 1 FROM barbers WHERE id = ?').bind(id).first())) throw new HttpError(404, 'barber_not_found');
+  const b = await c.req.json<{ hours?: unknown; off?: boolean; reset?: boolean }>();
+  const before = (await hoursOnDay(c.env, day, [id])).map((x) => ({ start: x.start_min, end: x.end_min }));
+  if (b.reset) await c.env.DB.prepare('DELETE FROM day_hours WHERE barber_id = ? AND day = ?').bind(id, day).run();
+  else {
+    const list = b.off ? [] : cleanIntervals(b.hours);
+    if (!b.off && !list.length) throw new HttpError(400, 'invalid_hours');
+    await c.env.DB.prepare(
+      `INSERT INTO day_hours (barber_id, day, intervals) VALUES (?, ?, ?)
+       ON CONFLICT (barber_id, day) DO UPDATE SET intervals = excluded.intervals, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`,
+    )
+      .bind(id, day, formatIntervals(list))
+      .run();
+  }
+  const after = (await hoursOnDay(c.env, day, [id])).map((x) => ({ start: x.start_min, end: x.end_min }));
+  // Programările deja făcute care nu mai încap: panoul le arată, nu se anulează singure.
+  const moved = await dayConflicts(c.env, id, day, before, after);
+  await waitlistNow(c.env);
+  return c.json({ ok: true, hours: after, affected: await bookingsBrief(c.env, moved) });
 });
 
 // Albumul oricărui frizer, din panou (Frizeri → fișa frizerului): doar patronul urcă și șterge.

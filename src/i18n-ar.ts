@@ -1041,6 +1041,7 @@ export const ar: Record<Key, string> = {
   'hours.offDeleteAsk': 'حذف هذه الفترة؟',
   'hours.schedule': 'ساعات العمل',
   'hours.free': 'إجازة',
+  'hours.special': 'أيام ببرنامج خاص',
   'hours.editInPanel': 'عدّل الجدول في اللوحة',
   'hours.timeOff': 'الإجازات وأيام الراحة',
   'hours.nothing': 'لا شيء مجدول.',

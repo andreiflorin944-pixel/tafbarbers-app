@@ -462,6 +462,8 @@ export type Barber = {
   prices: Record<string, number>;
   durations?: Record<string, number>;
   hours: Hours[];
+  /** Zilele cu program special (înlocuiesc programul săptămânal doar în ziua aceea); hours gol = zi liberă. */
+  dayHours?: Array<{ day: string; hours: Array<{ start: number; end: number }> }>;
   /** Locația în care lucrează. */
   locationId: string | null;
   /** Albumul cu lucrări (tunsorile făcute), cele mai noi întâi; îl văd clienții la profilul frizerului. */
@@ -759,3 +761,11 @@ export type Block = {
   skipDays?: string[];
 };
 export type BlockOccurrence = { blockId: string; barberId: string | null; kind: BlockKind; label: string; repeat: boolean; day: string; start: string; end: string };
+
+/** Programul frizerului într-o zi: cel special pus pe data asta, dacă există, altfel cel săptămânal. */
+export function hoursOn(b: Pick<Barber, 'hours' | 'dayHours'>, day: string): Hours[] {
+  const [y, m, d] = day.split('-').map(Number);
+  const weekday = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const own = b.dayHours?.find((x) => x.day === day);
+  return own ? own.hours.map((h) => ({ weekday, start: h.start, end: h.end })) : b.hours.filter((h) => h.weekday === weekday);
+}

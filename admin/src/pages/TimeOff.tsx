@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { barberColor } from './Calendar';
 import { api, BLOCK_KINDS, blockKind, type Barber, type Block, type BlockKind, type Booking, type Me, type TimeOff } from '../api';
 import { AffectedBookings } from './AffectedBookings';
+import { DayScheduleSection } from './DaySchedule';
 import { Field, Loading, useAction, useLoad } from '../ui';
 import { addDays, date, dayOf, time, today, WEEKDAYS } from '../util';
 
@@ -18,6 +19,7 @@ export function TimeOffPage({ me }: { me: Me }) {
       <div className="head">
         <h1>Pauze, ore speciale și concedii</h1>
       </div>
+      <DayScheduleSection me={me} />
       <BlocksSection me={me} />
       <TimeOffSection me={me} />
     </>

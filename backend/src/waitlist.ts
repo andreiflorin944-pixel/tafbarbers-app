@@ -5,13 +5,14 @@ import { requestLang } from './contentI18n';
 import { Hono } from 'hono';
 import { newId } from './auth';
 import { accessFor, availability, eligibleBarbers, type Access, type Slot } from './availability';
+import { hoursOnDay } from './dayHours';
 import { getBusiness } from './db';
 import { activeLocationId, locationVars } from './locations';
 import { HttpError, type AppEnv, type Env } from './env';
 import { openAppPage } from './qr';
 import { channelsFor } from './growth';
 import { sendTemplate } from './sendTemplate';
-import { addDays, formatLocal, iso, isDay, localDay, localMinutes, weekdayOf } from './time';
+import { addDays, formatLocal, iso, isDay, localDay, localMinutes } from './time';
 
 export type Part = 'any' | 'morning' | 'afternoon' | 'evening';
 export const PARTS: Part[] = ['any', 'morning', 'afternoon', 'evening'];
@@ -135,10 +136,7 @@ export async function joinWaitlist(env: Env, clientId: string, b: { serviceId?: 
   if (!barbers.length) throw new HttpError(404, 'barber_not_found');
   if (barberId) locationId = (await env.DB.prepare('SELECT location_id FROM barbers WHERE id = ?').bind(barberId).first<{ location_id: string | null }>())?.location_id ?? null;
   // O zi în care nimeni nu lucrează (salon închis) nu are ce elibera.
-  const ph = barbers.map(() => '?').join(',');
-  const works = await env.DB.prepare(`SELECT 1 FROM working_hours WHERE weekday = ? AND barber_id IN (${ph}) LIMIT 1`)
-    .bind(weekdayOf(day), ...barbers)
-    .first();
+  const works = (await hoursOnDay(env, day, barbers)).length > 0;
   if (!works) throw new HttpError(409, 'day_closed');
 
   const same = await env.DB.prepare(
