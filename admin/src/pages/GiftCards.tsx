@@ -68,7 +68,7 @@ export function GiftCardsPage({ me }: { me: Me }) {
 
   const act = (g: GiftCard, status: 'active' | 'cancelled') =>
     run(async () => {
-      if (status === 'cancelled' && !confirm(`Anulezi cardul de ${lei(g.amount)} pentru ${g.recipientName || 'destinatar'}?${g.payMethod === 'online' ? ' E plătit online: nefolosit, banii se returnează singuri pe card; folosit parțial, apare „De returnat” la Plăți online.' : ''}`)) return;
+      if (status === 'cancelled' && !confirm(`Anulezi cardul de ${lei(g.amount)} pentru ${g.recipientName || 'destinatar'}?${g.payMethod === 'online' ? ' E plătit online: nimic nu se returnează singur pe card. Nefolosit, toată suma rămâne sold în contul cumpărătorului; folosit parțial, rămâne sold doar cât era încă pe card. Returnezi tu, din Plăți online.' : ''}`)) return;
       await api('PATCH', `/admin/gift-cards/${g.id}`, { status, payMethod: method });
       list.reload();
     });

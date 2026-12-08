@@ -5,7 +5,7 @@ import { date, time } from '../util';
 
 /**
  * După o zi liberă, un bloc sau un program nou: programările deja făcute care au rămas în afara programului.
- * Nu se anulează singure. Proprietarul alege: le anulează (clientul primește mesajul de anulare, iar plata online se returnează)
+ * Nu se anulează singure. Proprietarul alege: le anulează (clientul primește mesajul de anulare, iar plata online rămâne sold în contul clientului)
  * sau le păstrează (le mută el din calendar, ori le onorează oricum).
  */
 export function AffectedBookings({ list, what, onClose }: { list: Booking[]; what: string; onClose: () => void }) {

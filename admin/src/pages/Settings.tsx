@@ -180,7 +180,7 @@ function OnlinePayments() {
           </div>
           <div className="muted small">
             {s.on
-              ? 'Clienții pot plăti din aplicație programările, comenzile, cardurile cadou și abonamentele, iar echipa poate cere plata în aplicație. La o programare anulată banii rămân sold în contul clientului (se folosesc la următoarea programare); doar tu îi returnezi pe card, din Plăți online.'
+              ? 'Clienții pot plăti din aplicație programările, comenzile, cardurile cadou și abonamentele, iar echipa poate cere plata în aplicație. La orice anulare (programare, comandă, card cadou, abonament) banii rămân sold în contul clientului (se folosesc la următoarea programare); doar tu îi returnezi pe card, din Plăți online.'
               : 'Până pornește, totul se plătește la salon și butoanele de plată online nu apar în aplicație.'}
           </div>
           <table>

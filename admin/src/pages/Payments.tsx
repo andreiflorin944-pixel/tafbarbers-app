@@ -76,7 +76,7 @@ export function PaymentsPage({ me }: { me: Me }) {
         <h1>Plăți online</h1>
       </div>
       <p className="muted small" style={{ marginTop: -8, maxWidth: 820 }}>
-        Tot ce s-a plătit cu cardul din aplicație (programări, comenzi, carduri cadou, abonamente). La o programare anulată banii NU se returnează singuri:
+        Tot ce s-a plătit cu cardul din aplicație (programări, comenzi, carduri cadou, abonamente). La orice anulare banii NU se returnează singuri:
         rămân <b>sold în contul clientului</b> și se folosesc singuri la următoarea lui programare. Doar tu îi poți returna pe card, cu butonul „Returnează pe card”.
         O plată care nu s-a putut returna apare „De returnat”: o returnezi din contul Stripe și apoi apeși „Am returnat-o”. Setările sunt la{' '}
         {me.owner ? <a href="#/settings/plati">Setări → Plăți online</a> : 'Setări → Plăți online'}.

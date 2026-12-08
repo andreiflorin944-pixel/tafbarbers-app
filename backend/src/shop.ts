@@ -1,6 +1,6 @@
 import { newId } from './auth';
 import { HttpError, type Env } from './env';
-import { refundFor } from './payments';
+import { creditFor } from './payments';
 import { sendTemplate } from './sendTemplate';
 import { iso } from './time';
 
@@ -175,7 +175,7 @@ export async function setOrderStatus(env: Env, id: string, to: OrderStatus, from
       .bind(id)
       .run();
     try {
-      await refundFor(env, 'order', id, 'Comandă anulată');
+      await creditFor(env, 'order', id, 'Comandă anulată');
     } catch (e) {
       console.error('refund order', id, e);
     }

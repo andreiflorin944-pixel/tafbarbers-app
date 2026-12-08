@@ -32,7 +32,7 @@ export async function savePaymentAlert(env: Env, body: Partial<PaymentAlertSetti
   return next;
 }
 
-export type PaidItem = { kind: 'booking' | 'order' | 'gift' | 'sub'; ref: string; clientId: string | null; amount: number; renewal?: boolean; credit?: boolean };
+export type PaidItem = { kind: 'booking' | 'order' | 'gift' | 'sub'; ref: string; clientId: string | null; amount: number; renewal?: boolean; credit?: boolean; flagged?: boolean };
 
 const lei = (bani: number) => `${(bani / 100).toFixed(2).replace(/\.00$/, '').replace('.', ',')} lei`;
 
@@ -81,7 +81,7 @@ export async function alertPayment(env: Env, p: PaidItem): Promise<void> {
     const st = await getPaymentAlert(env);
     if (!st.push && !st.email && !st.sms) return;
     const d = await describe(env, p);
-    const title = `💳 Plată cu cardul: ${lei(p.amount)}${p.credit ? ' (trecută în sold)' : ''}`;
+    const title = `💳 Plată cu cardul: ${lei(p.amount)}${p.credit ? ' (trecută în sold)' : p.flagged ? ' (de returnat de tine)' : ''}`;
     const line = `${d.clientName} · ${d.what}${d.booking ? ` · ${d.details.find(([k]) => k === 'Când')?.[1] ?? ''}` : ''}`;
     const jobs: Promise<unknown>[] = [];
 
@@ -108,10 +108,12 @@ export async function alertPayment(env: Env, p: PaidItem): Promise<void> {
       const owners = await env.DB.prepare(`SELECT email FROM admins WHERE role = 'org_admin' AND email != ''`).all<{ email: string }>();
       const to = [...new Set([...owners.results.map((o) => o.email.toLowerCase()), st.extraEmail].filter(Boolean))];
       const body = p.credit
-        ? 'Plata a venit pentru o programare care nu mai putea fi plătită (anulată sau plătită deja). Banii NU s-au returnat: au rămas sold în contul clientului și se folosesc singuri la următoarea lui programare.\n\nDacă vrei să-i returnezi pe card: panou → Plăți online → „Returnează pe card”.'
-        : d.booking
+        ? 'Plata a venit pentru ceva care nu mai putea fi plătit (anulat, plătit deja sau altă sumă). Banii NU s-au returnat: au rămas sold în contul clientului și se folosesc singuri la următoarea lui programare.\n\nDacă vrei să-i returnezi pe card: panou → Plăți online → „Returnează pe card”.'
+        : p.flagged
+          ? 'Plata a venit pentru ceva care nu mai putea fi plătit, iar cumpărătorul nu are cont în aplicație. Banii NU s-au returnat: plata apare „De returnat” în panou → Plăți online. O returnezi din contul Stripe și apeși „Am returnat-o”.'
+          : d.booking
           ? 'Clientul a plătit cu cardul înainte de vizită. În calendar programarea are eticheta „💳 Plătit”, deci la salon nu mai trebuie încasată.\n\nDacă programarea se anulează, banii nu se returnează singuri: rămân sold în contul clientului pentru următoarea programare. Doar tu îi poți returna pe card, din panou → Plăți online.'
-          : 'Plata a intrat în contul Stripe. Toate plățile online sunt în panou: Plăți online.';
+          : 'Plata a intrat în contul Stripe. Toate plățile online sunt în panou: Plăți online. Dacă se anulează, banii nu se returnează singuri: rămân sold în contul clientului.';
       for (const r of to) {
         jobs.push(sendBrandEmail(env, { kind: 'staff_paid', recipient: r }, title, { lang: 'ro', title, body, details: d.details, transactional: true, button: { label: 'Deschide panoul', url: 'https://panou.tafbarbers.ro/#/payments' } }));
       }
