@@ -166,24 +166,26 @@ export async function recordPayment(
     throw e;
   }
   if (out.clientId) await env.DB.prepare('UPDATE online_payments SET client_id = ? WHERE id = ?').bind(out.clientId, id).run();
-  if (!out.ok && p.kind === 'booking' && (out.clientId ?? p.clientId)) {
-    // Programare: banii nu se returnează singuri (doar proprietarul îi returnează, din panou). Rămân sold în contul clientului.
-    console.error('stripe: booking payment kept as credit', p.ref, out.reason);
-    await env.DB.prepare('UPDATE online_payments SET credit_bani = amount_bani, note = ? WHERE id = ?')
-      .bind(`${out.reason}: banii au rămas sold în contul clientului`.slice(0, 300), id)
-      .run();
-    await alertPayment(env, { kind: p.kind, ref: p.ref, clientId: out.clientId ?? p.clientId, amount: p.amount, credit: true });
-    return out.result ?? 'credited';
+  if (!out.ok) {
+    // Plată care nu se mai putea folosi (anulat, plătit de două ori, sumă greșită): banii NU se returnează singuri.
+    // Cu cont de client rămân sold în cont; fără cont (ex. card cadou cumpărat de pe site), plata apare „de returnat” și decide proprietarul.
+    console.error('stripe: payment refused, kept', p.kind, p.ref, out.reason);
+    const who = out.clientId ?? p.clientId;
+    if (who) {
+      await env.DB.prepare('UPDATE online_payments SET credit_bani = amount_bani, note = ? WHERE id = ?')
+        .bind(`${out.reason}: banii au rămas sold în contul clientului`.slice(0, 300), id)
+        .run();
+    } else {
+      await env.DB.prepare(`UPDATE online_payments SET status = 'to_refund', note = ? WHERE id = ?`).bind(out.reason.slice(0, 300), id).run();
+    }
+    await alertPayment(env, { kind: p.kind, ref: p.ref, clientId: who, amount: p.amount, credit: !!who, flagged: !who });
+    return out.result ?? (who ? 'credited' : 'needs_refund');
   }
-  if (out.ok) {
+  {
     // Anunțul pentru proprietar (push, e-mail, SMS): o singură dată, doar pentru plata nouă păstrată.
     await alertPayment(env, { kind: p.kind, ref: p.ref, clientId: out.clientId ?? p.clientId, amount: p.amount, renewal: p.renewal });
     return out.result;
   }
-  // Banii nu rămân la noi fără nimic în schimb: returnare automată sau, dacă nu se poate, „de returnat” în panou.
-  console.error('stripe: payment refused', p.kind, p.ref, out.reason);
-  const refunded = await refundPayment(env, id, out.reason);
-  return out.result ?? (refunded ? 'refunded' : 'needs_refund');
 }
 
 async function applyPayment(env: Env, kind: Kind, ref: string, s: Session, pi: string | null, amount: number): Promise<Outcome> {
@@ -346,12 +348,21 @@ export async function invoicePaymentIntent(env: Env, invoiceId: string): Promise
   return typeof pi === 'string' && pi.startsWith('pi_') ? pi : null;
 }
 
-/** Returnează toate plățile păstrate pentru ceva anulat (programare, comandă). Ce nu se poate returna singur rămâne „de returnat”. */
-export async function refundFor(env: Env, kind: Kind, ref: string, reason: string) {
-  const r = await env.DB.prepare(`SELECT id FROM online_payments WHERE kind = ? AND ref = ? AND status = 'paid'`).bind(kind, ref).all<{ id: string }>();
-  let refunded = 0;
-  for (const p of r.results) if (await refundPayment(env, p.id, reason)) refunded++;
-  return { refunded, flagged: r.results.length - refunded };
+/**
+ * Ceva plătit cu cardul a fost anulat (comandă, card cadou sau abonament nefolosit): banii NU se returnează singuri pe card.
+ * Rămân sold în contul celui care a plătit (se folosește singur la următoarea programare); fără cont, plata apare „de returnat”.
+ * Doar proprietarul returnează pe card, din panou (Plăți online).
+ */
+export async function creditFor(env: Env, kind: Kind, ref: string, reason: string) {
+  const c = await env.DB.prepare(
+    `UPDATE online_payments SET credit_bani = amount_bani - refunded_bani, note = ? WHERE kind = ? AND ref = ? AND status = 'paid' AND client_id IS NOT NULL AND credit_bani = 0`,
+  )
+    .bind(`${reason}: banii au rămas sold în contul clientului`.slice(0, 300), kind, ref)
+    .run();
+  const f = await env.DB.prepare(`UPDATE online_payments SET status = 'to_refund', note = ? WHERE kind = ? AND ref = ? AND status = 'paid' AND client_id IS NULL`)
+    .bind(`${reason} (cumpărător fără cont)`.slice(0, 300), kind, ref)
+    .run();
+  return { credited: c.meta.changes, flagged: f.meta.changes };
 }
 
 /**
@@ -466,22 +477,20 @@ export async function refundClientCredits(env: Env, clientId: string) {
   }
 }
 
-/** Returnează plata online a unei programări anulate. Întoarce true dacă totul s-a returnat. */
-export async function refundBooking(env: Env, bookingId: string, reason = 'Programare anulată'): Promise<boolean> {
-  const r = await refundFor(env, 'booking', bookingId, reason);
-  return r.refunded > 0 && r.flagged === 0;
-}
-
 /**
- * Anulare din panou a ceva plătit online care s-a putut folosi deja (card cadou, abonament): nefolosit, banii se returnează singuri;
- * folosit parțial, plata apare „de returnat”, iar echipa decide cât returnează (din Stripe) și o marchează returnată.
+ * Anulare din panou a ceva plătit online care s-a putut folosi deja (card cadou, abonament). Nimic nu se returnează singur pe card:
+ * nefolosit, toată plata rămâne sold în contul clientului; folosit parțial, rămâne sold doar partea nefolosită (`unusedBani`, poate fi 0:
+ * salonul păstrează banii). Doar proprietarul returnează pe card, din Plăți online.
  */
-export async function refundOrFlag(env: Env, kind: Kind, ref: string, reason: string, unused: boolean) {
-  if (unused) return refundFor(env, kind, ref, reason);
-  const r = await env.DB.prepare(`UPDATE online_payments SET status = 'to_refund', note = ? WHERE kind = ? AND ref = ? AND status = 'paid'`)
-    .bind(reason.slice(0, 300), kind, ref)
+export async function creditOrFlag(env: Env, kind: Kind, ref: string, reason: string, unusedBani: number | 'all') {
+  if (unusedBani === 'all') return creditFor(env, kind, ref, reason);
+  const left = Math.max(0, Math.round(unusedBani));
+  const r = await env.DB.prepare(
+    `UPDATE online_payments SET credit_bani = min(?, amount_bani - refunded_bani), note = ? WHERE kind = ? AND ref = ? AND status = 'paid' AND credit_bani = 0`,
+  )
+    .bind(left, `${reason}${left ? `: ${(left / 100).toFixed(2).replace('.', ',')} lei au rămas sold în contul clientului` : ': banii rămân la salon'}`.slice(0, 300), kind, ref)
     .run();
-  return { refunded: 0, flagged: r.meta.changes };
+  return { credited: r.meta.changes, flagged: 0 };
 }
 
 /** Din panou: o plată „de returnat” a fost returnată de mână (din Stripe sau altfel). */

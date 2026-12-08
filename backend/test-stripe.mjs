@@ -115,8 +115,15 @@ r = await req('POST', '/me/gift-cards', { amount: 50, recipientName: 'Eu' }, ana
 const giftAna = r.body.id;
 await req('POST', `/me/gift-cards/${giftAna}/pay`, null, ana.tok);
 r = await webhook(paidSession(4000));
-ok(r.body.result === 'amount_mismatch' || r.body.result === 'refunded', `sumă greșită (40 în loc de 50): refuzată și returnată (${r.body.result})`);
-ok(calls.some((c) => c.path === '/v1/refunds'), 'returnarea a plecat la Stripe');
+ok(r.body.result === 'amount_mismatch' || r.body.result === 'credited', `sumă greșită (40 în loc de 50): refuzată (${r.body.result})`);
+ok(!calls.some((c) => c.path === '/v1/refunds'), 'nu se returnează singură pe card');
+r = await req('GET', '/me', null, ana.tok);
+ok(r.body.credit === 40, `cei 40 lei rămân sold în contul ei (${r.body.credit})`);
+// Doar proprietarul returnează soldul pe card (aici, ca testele de mai jos să pornească fără sold).
+r = await req('GET', '/admin/payments?status=credit', null, at);
+const giftCredit = r.body.items?.find((x) => x.credit === 40 && x.kind === 'gift');
+r = await req('POST', `/admin/payments/${giftCredit?.id}/refund-credit`, null, at);
+ok(r.status === 200 && calls.some((c) => c.path === '/v1/refunds' && c.form.amount === '4000'), 'proprietarul returnează pe card cei 40 lei');
 await req('POST', `/me/gift-cards/${giftAna}/pay`, null, ana.tok);
 r = await webhook(paidSession(5000));
 ok(r.body.result === 'gift_paid', 'card cadou 50 lei pentru ea: plătit');
@@ -258,6 +265,20 @@ r = await req('POST', `/admin/bookings/${bb}/complete`, { payment: 'paid', amoun
 ok(r.status === 200, `tunsoare plătită cu cardul cadou la salon (${r.status} ${JSON.stringify(r.body).slice(0, 80)})`);
 r = await req('GET', `/admin/clients/${bob.id}/wallet`, null, at);
 ok(r.body.giftCards[0]?.balance === 120 - bprice, `soldul scade: rămân ${120 - bprice} lei`);
+
+// --- 6. Abonament cumpărat online, folosit o dată, apoi anulat: banii NU se întorc (nici pe card, nici ca sold) ---
+r = await req('GET', '/me', null, ana.tok);
+const creditBefore = r.body.credit ?? 0;
+const refundsBeforeSub = calls.filter((c) => c.path === '/v1/refunds').length;
+const pastA = new Date(Date.now() - (2 + Math.floor(Math.random() * 200)) * 86400000).toISOString();
+r = await req('POST', '/admin/bookings', { clientId: ana.id, serviceId: 'svc-classic', barberId: 'barber-andrei', start: pastA, force: true, notify: false }, at);
+r = await req('POST', `/admin/bookings/${r.body.id}/complete`, { payment: 'subscription', subscriptionId: m.ref }, at);
+ok(r.status === 200, `o tunsoare făcută pe abonament (${r.status} ${JSON.stringify(r.body).slice(0, 60)})`);
+r = await req('PATCH', `/admin/subscriptions/${m.ref}`, { status: 'cancelled' }, at);
+ok(r.status === 200, 'proprietarul anulează abonamentul folosit');
+ok(calls.filter((c) => c.path === '/v1/refunds').length === refundsBeforeSub, 'abonament folosit și anulat: nimic returnat pe card');
+r = await req('GET', '/me', null, ana.tok);
+ok((r.body.credit ?? 0) === creditBefore, `abonament folosit și anulat: nu primește sold (${r.body.credit ?? 0})`);
 
 mock.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

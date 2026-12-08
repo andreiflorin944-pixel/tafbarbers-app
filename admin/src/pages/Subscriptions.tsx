@@ -87,7 +87,7 @@ export function ClientSubscriptions({ clientId, subs, owner, onChange }: { clien
                 disabled={busy}
                 onClick={() =>
                   confirm(
-                    `Anulezi abonamentul „${s.name}”? Plătit la salon: banii nu se returnează automat. Cumpărat online: nefolosit, banii se returnează singuri pe card; cu tunsori folosite, apare „De returnat” la Plăți online și decizi tu cât returnezi.${s.renewal && !s.renewal.ended ? ' Plata automată cu cardul se oprește imediat (nu se mai taxează nimic). Dacă vrei doar să nu se mai reînnoiască, folosește „Oprește reînnoirea”.' : ''}`,
+                    `Anulezi abonamentul „${s.name}”? Plătit la salon: banii nu se returnează automat. Cumpărat online: nimic nu se returnează singur pe card. Nefolosit, toată suma rămâne sold în contul clientului; cu tunsori folosite, banii rămân la salon (la abonamentul personalizat rămâne sold doar plătit minus vizitele folosite la preț întreg). Returnezi tu, din Plăți online, dacă vrei.${s.renewal && !s.renewal.ended ? ' Plata automată cu cardul se oprește imediat (nu se mai taxează nimic). Dacă vrei doar să nu se mai reînnoiască, folosește „Oprește reînnoirea”.' : ''}`,
                   ) &&
                   run(async () => {
                     await api('PATCH', `/admin/subscriptions/${s.id}`, { status: 'cancelled' });

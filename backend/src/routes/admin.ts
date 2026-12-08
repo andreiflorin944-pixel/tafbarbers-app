@@ -26,7 +26,7 @@ import {
 } from '../auth';
 import { acceptRequest, BOOKING_SELECT, cancelBooking, cancelPayRequest, createBooking, editBooking, getBooking, HOLDS_SLOT, logBookingEvent, pendingRequests, recentLate, refuseRequest, sendPayRequest, type BookingEdit } from '../bookings';
 import { getPaymentAlert, savePaymentAlert } from '../paymentAlert';
-import { clientCredit, refundCredit, listPayments, markRefunded, onlinePaymentsOn, paymentsStatus, publicBase, refundOrFlag, retryRefund } from '../payments';
+import { clientCredit, refundCredit, listPayments, markRefunded, onlinePaymentsOn, paymentsStatus, publicBase, creditOrFlag, retryRefund } from '../payments';
 import {
   barber,
   booking,
@@ -1620,20 +1620,17 @@ adminRoutes.patch('/subscriptions/:id', ownerOnly, async (c) => {
   const r = await c.env.DB.prepare(`UPDATE subscriptions SET status = 'cancelled', cancelled_at = ? WHERE id = ? AND status = 'active'`)
     .bind(iso(new Date()), id)
     .run();
-  // Cumpărat online: nefolosit, banii se returnează singuri; cu tunsori folosite, plata apare „de returnat” (decizi tu cât).
+  // Cumpărat online: nefolosit, banii rămân sold în contul clientului; cu tunsori folosite, plata apare „de returnat” (decizi tu cât).
   if (r.meta.changes) {
     const sub = await c.env.DB.prepare('SELECT id, cuts_used, price_bani, items, barber_id FROM subscriptions WHERE id = ?')
       .bind(id)
       .first<{ id: string; cuts_used: number; price_bani: number; items: string | null; barber_id: string | null }>();
     const used = sub?.cuts_used ?? 0;
-    // Abonament personalizat folosit parțial: se returnează plătit minus vizitele folosite la preț întreg (suma apare în motiv, la „de returnat”).
-    const why =
-      used && sub?.items
-        ? `Abonament personalizat anulat după ${used} vizite: de returnat ${(await customRefundBani(c.env, sub)) / 100} lei (plătit ${sub.price_bani / 100} lei minus vizitele folosite la preț întreg)`
-        : used
-          ? `Abonament anulat după ${used} tunsori folosite`
-          : 'Abonament anulat';
-    await refundOrFlag(c.env, 'sub', id, why, !used);
+    // Nimic nu se returnează singur. Nefolosit: toată plata rămâne sold. Folosit: abonamentul fix nu lasă sold (banii rămân la salon);
+    // cel personalizat lasă sold doar plătit minus vizitele folosite socotite la preț întreg (fără reducere).
+    const left = !used ? 'all' : sub?.items ? await customRefundBani(c.env, sub) : 0;
+    const why = !used ? 'Abonament anulat' : sub?.items ? `Abonament personalizat anulat după ${used} vizite (vizitele folosite socotite la preț întreg)` : `Abonament anulat după ${used} tunsori folosite`;
+    await creditOrFlag(c.env, 'sub', id, why, left);
     await stopRecurringFor(c.env, id, c.get('admin').adminId);
   }
   return c.json({ ok: true });
@@ -2305,10 +2302,10 @@ adminRoutes.patch('/gift-cards/:id', async (c) => {
     if (!c.get('admin').owner) throw new HttpError(403, 'owner_only');
     const r = await c.env.DB.prepare(`UPDATE gift_cards SET status = 'cancelled' WHERE id = ? AND status IN ('pending','active')`).bind(id).run();
     if (!r.meta.changes) throw new HttpError(409, 'not_cancellable');
-    // Plătit online: nefolosit, banii se returnează singuri; folosit parțial, plata apare „de returnat” în Plăți online.
+    // Plătit online: nefolosit, toată plata rămâne sold în contul cumpărătorului; folosit parțial, rămâne sold doar cât era încă pe card (nimic pe card).
     const g = await c.env.DB.prepare('SELECT amount_bani, balance_bani FROM gift_cards WHERE id = ?').bind(id).first<{ amount_bani: number; balance_bani: number }>();
     const unused = !!g && g.balance_bani >= g.amount_bani;
-    await refundOrFlag(c.env, 'gift', id, unused ? 'Card cadou anulat' : `Card cadou anulat după ce a fost folosit (au rămas ${(g?.balance_bani ?? 0) / 100} lei)`, unused);
+    await creditOrFlag(c.env, 'gift', id, unused ? 'Card cadou anulat' : 'Card cadou anulat după ce a fost folosit', unused ? 'all' : (g?.balance_bani ?? 0));
   } else throw new HttpError(400, 'invalid_status');
   const g = await c.env.DB.prepare(`${GIFT_SELECT} WHERE g.id = ?`).bind(id).first<GiftCardRow>();
   return c.json(giftCard(g!, true));

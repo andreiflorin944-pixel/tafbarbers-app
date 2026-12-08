@@ -960,7 +960,7 @@ export const ar: Record<Key, string> = {
   'sord.toRefund': ' · للاسترداد من Stripe (اللوحة، الدفع الإلكتروني)',
   'sord.pickedUpOnly': 'تم الاستلام',
   'sord.payWith': 'التحصيل بـ:',
-  'sord.refundNote': 'الطلب مدفوع إلكترونياً: يُعاد المبلغ إلى البطاقة تلقائياً.',
+  'sord.refundNote': 'الطلب مدفوع إلكترونياً: يبقى المبلغ رصيداً في حساب العميل (المالك وحده يعيده إلى البطاقة).',
   'cal.waitlist': 'على قائمة الانتظار: {n}',
   'menu.waitlist': 'قائمة الانتظار',
   'menu.waitlistSub': 'من ينتظر وقتاً متاحاً',

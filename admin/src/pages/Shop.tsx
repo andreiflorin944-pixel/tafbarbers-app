@@ -125,7 +125,7 @@ function Orders() {
                         disabled={busy}
                         onClick={() =>
                           confirm(
-                            `Anulezi comanda ${o.code}? Produsele revin în stoc.${o.payMethod === 'online' ? ' Comanda e plătită online: banii se returnează singuri pe card (dacă Stripe nu poate, apare „De returnat” la Plăți online).' : ''}`,
+                            `Anulezi comanda ${o.code}? Produsele revin în stoc.${o.payMethod === 'online' ? ' Comanda e plătită online: banii nu se returnează singuri, rămân sold în contul clientului (îi returnezi tu din Plăți online, dacă vrei).' : ''}`,
                           ) && setStatus(o, 'cancelled')
                         }
                       >
