@@ -3,7 +3,7 @@ import { Alert, Linking, Platform, Pressable, Text, TextInput, View } from 'reac
 import { BLOCK_KINDS, blockLabel, panelUrl, staffApi, type BlockKind, type StaffBarber, type StaffBlock, type StaffMe, type StaffTimeOff } from '@/api/staff';
 import { Button, Card, Screen, styles as ui } from '@/components/ui';
 import { useT } from '@/i18n';
-import { addDays, dayKey, dayName, formatDate, formatTime, pad } from '@/lib/dates';
+import { addDays, dayKey, dayName, formatDate, formatTime, fromDayKey, pad } from '@/lib/dates';
 import { errorMessage } from '@/lib/errors';
 import { useStaff } from '@/state/Staff';
 import { colors, space } from '@/theme';
@@ -85,6 +85,19 @@ export default function StaffHours() {
               </View>
             );
           })}
+          {/* Zilele schimbate din panou (Program pe zile), ex. o duminică lucrătoare sau o zi liberă. */}
+          {(b.dayHours ?? []).filter((d) => d.day >= dayKey(new Date())).length ? (
+            <Text style={[ui.muted, { marginTop: space.xs }]}>{t('hours.special')}</Text>
+          ) : null}
+          {(b.dayHours ?? [])
+            .filter((d) => d.day >= dayKey(new Date()))
+            .slice(0, 10)
+            .map((d) => (
+              <View key={d.day} style={[ui.row, { justifyContent: 'space-between' }]}>
+                <Text style={ui.text}>{formatDate(fromDayKey(d.day))}</Text>
+                <Text style={d.hours.length ? ui.text : ui.muted}>{d.hours.length ? d.hours.map((x) => `${hm(x.start)}–${hm(x.end)}`).join(', ') : t('hours.free')}</Text>
+              </View>
+            ))}
         </Card>
       ))}
       {staff.owner && panelUrl() ? <Button title={t('hours.editInPanel')} variant="ghost" onPress={() => Linking.openURL(panelUrl('barbers'))} /> : null}

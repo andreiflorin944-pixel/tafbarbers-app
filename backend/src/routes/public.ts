@@ -18,6 +18,7 @@ import { BARBER_ALBUM_COL } from '../barberAlbum';
 import { barber, BARBER_SERVICE_COLS, emailTaken, getBusiness, promo, service, type BarberRow, type PromoRow, type ServiceRow } from '../db';
 import { HttpError, type AppEnv } from '../env';
 import { addDays, iso, isDay, localDay } from '../time';
+import { extraOpenDays } from '../dayHours';
 import { DOCS, legalDoc, type Doc } from '../legal';
 import { checkSignature, recordConsent, signatureFrom } from '../consents';
 import { localize } from '../contentI18n';
@@ -89,11 +90,14 @@ publicRoutes.get('/business', async (c) => {
     const r = rows.results.find((x) => x.weekday === wd);
     return r ? { open: hm(r.s), close: hm(r.e) } : null;
   });
+  // Zilele închise de obicei în care lucrează totuși cineva (program pe zile, ex. o duminică): aplicația le lasă alese.
+  const today = localDay(c.env.TIMEZONE, new Date());
+  const openDays = await extraOpenDays(c.env, today, addDays(today, Math.max(31, biz.maxDaysAhead ?? 30) + 1));
   // Textele despre salon în limba aplicației (`?lang=en`), unde au fost traduse.
   const [texts] = await localize(c.env, c.req.query('lang'), [biz], ['tagline', 'description', 'cancellationPolicy']);
   const socialPromo = await publicSocialPromo(c.env, biz);
   const decor = await publicHolidayDecor(c.env, c.req.query('lang'));
-  return c.json({ ...texts, hours, socialPromo, decor, appearance, onlinePayments: onlinePaymentsOn(c.env), otpSms: auto.otpSms, social: socialConfig(c.env), advisor, styleV: styleVersion(stylePhotos), captchaSiteKey: captchaKey, googleReviewUrl: auto.links?.googleReviewUrl || null, analytics });
+  return c.json({ ...texts, hours, openDays, socialPromo, decor, appearance, onlinePayments: onlinePaymentsOn(c.env), otpSms: auto.otpSms, social: socialConfig(c.env), advisor, styleV: styleVersion(stylePhotos), captchaSiteKey: captchaKey, googleReviewUrl: auto.links?.googleReviewUrl || null, analytics });
 });
 
 // Stripe ne anunță aici plățile. Semnătura se verifică pe corpul exact, cu secretul webhook-ului.

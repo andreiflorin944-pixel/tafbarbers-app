@@ -1,7 +1,8 @@
 import { blocksForDay } from './blocks';
+import { hoursOnDay } from './dayHours';
 import type { Env } from './env';
 import { sendPush } from './notify';
-import { addDays, iso, localDay, localToUtc, weekdayOf } from './time';
+import { addDays, iso, localDay, localToUtc } from './time';
 
 // Amintirile cu taskuri pentru frizeri (aplicația echipei): cu 10 minute înainte de începerea programului
 // și la sfârșitul lui, cu taskurile încă nebifate (ale lui și cele pentru toată echipa).
@@ -75,9 +76,7 @@ export async function sendTaskReminders(env: Env, nowDate: Date): Promise<void> 
   const dayStart = localToUtc(tz, today, 0);
   const dayEnd = localToUtc(tz, today, 24 * 60);
   const [hours, timeOff, blocks] = await Promise.all([
-    env.DB.prepare(`SELECT barber_id, start_min, end_min FROM working_hours WHERE weekday = ? AND barber_id IN (${ph})`)
-      .bind(weekdayOf(today), ...ids)
-      .all<{ barber_id: string; start_min: number; end_min: number }>(),
+    hoursOnDay(env, today, ids).then((results) => ({ results })),
     env.DB.prepare(`SELECT barber_id, starts_at, ends_at FROM time_off WHERE (barber_id IS NULL OR barber_id IN (${ph})) AND starts_at < ? AND ends_at > ?`)
       .bind(...ids, iso(dayEnd), iso(dayStart))
       .all<{ barber_id: string | null; starts_at: string; ends_at: string }>(),

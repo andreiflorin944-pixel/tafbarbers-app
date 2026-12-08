@@ -226,6 +226,8 @@ export type Business = {
   cancellationPolicy?: string;
   // 0 = duminică ... 6 = sâmbătă; null = închis
   hours: Array<{ open: string; close: string } | null>;
+  /** Zile (AAAA-LL-ZZ) închise de obicei în care lucrează totuși cineva (program pe zile din panou, ex. o duminică). */
+  openDays?: string[];
   appearance?: Appearance;
   onlinePayments?: boolean; // plata cu cardul în aplicație (Stripe) e pornită
   /** Consilierul AI de tunsori e pornit în panou (cardul „Ce tunsoare mi se potrivește?”). */

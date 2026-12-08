@@ -2,7 +2,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, AppState, Linking, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { blockLabel, panelUrl, staffApi, type StaffBarber, type StaffBooking, type StaffTimeOff } from '@/api/staff';
+import { blockLabel, hoursOn, panelUrl, staffApi, type StaffBarber, type StaffBooking, type StaffTimeOff } from '@/api/staff';
 import { BOOKING_STATUS, BookingSheet } from '@/components/BookingSheet';
 import { BirthdayGlow, Candle } from '@/components/Birthday';
 import { BlockForm, BlockInfo, MoveAsk, SlotMenu, type BlockChoice, type BlockHit, type MoveTarget, type SlotAsk } from '@/components/CalendarSheets';
@@ -168,7 +168,7 @@ export default function StaffCalendar() {
   const active = (bookings ?? []).filter((b) => b.status !== 'cancelled');
 
   // Intervalul afișat: de la prima la ultima oră de lucru a zilei (sau programare), rotunjit la oră.
-  const work = shown.flatMap((b) => b.hours.filter((h) => h.weekday === weekday));
+  const work = shown.flatMap((b) => hoursOn(b, day, weekday));
   const bks = active.filter((b) => shown.some((x) => x.id === b.barberId));
   const starts = [...work.map((h) => h.start), ...bks.map((b) => toMin(b.start))];
   const ends = [...work.map((h) => h.end), ...bks.map((b) => toMin(b.end))];
@@ -178,7 +178,7 @@ export default function StaffCalendar() {
   const y = (m: number) => ((m - gStart) / step) * ROW;
 
   const blockedFor = (b: StaffBarber): Range[] => {
-    const open = b.hours.filter((h) => h.weekday === weekday).sort((x, z) => x.start - z.start);
+    const open = hoursOn(b, day, weekday).sort((x, z) => x.start - z.start);
     const out: Range[] = [];
     let cur = gStart;
     for (const h of open) {

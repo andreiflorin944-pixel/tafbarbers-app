@@ -112,7 +112,8 @@ export default function ChooseTime() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
           {days.map((d) => {
             const key = dayKey(d);
-            const closed = !business?.hours[weekdayOf(d)];
+            // Închis după programul săptămânal, în afară de zilele deschise special din panou (ex. o duminică lucrătoare).
+            const closed = !business?.hours[weekdayOf(d)] && !business?.openDays?.includes(key);
             const active = key === day;
             return (
               <Pressable

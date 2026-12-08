@@ -601,3 +601,21 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 /* Programare plătită cu cardul (din aplicație sau din soldul clientului): se vede din prima în calendar și în panou. */
 .cal-paid { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: 999px; background: #1f9d55; color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; vertical-align: 1px; }
 .paid-banner { border: 1px solid #1f9d55; background: color-mix(in srgb, #1f9d55 14%, transparent); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; }
+
+/* Program pe zile (Pauze, ore speciale și concedii): luna pe zile, ca în Barberly. */
+.dsched { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.dsched-head { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; padding: 4px 0; }
+.dsched-day { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-height: 84px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--border); border-left-width: 4px; background: var(--card-alt); color: var(--text); text-align: left; font-weight: 500; position: relative; cursor: pointer; }
+.dsched-day:disabled { opacity: 0.45; cursor: default; }
+.dsched-day.work { border-left-color: #3fa66b; background: rgba(63, 166, 107, 0.1); }
+.dsched-day.closed { border-left-color: var(--danger); background: rgba(229, 98, 94, 0.08); }
+.dsched-day.off, .dsched-day.leave { border-left-color: #e0a23a; background: rgba(224, 162, 58, 0.12); }
+.dsched-day.special { box-shadow: inset 0 0 0 1px var(--gold-line); }
+.dsched-day.today { outline: 2px solid var(--text); outline-offset: -2px; }
+.dsched-num { font-weight: 800; font-size: 16px; }
+.dsched-iv { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; border: 1px solid rgba(63, 166, 107, 0.5); color: #3fa66b; white-space: nowrap; }
+.dsched-tag { font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--muted); }
+.dsched-day.closed .dsched-tag { color: var(--danger); }
+.dsched-day.off .dsched-tag, .dsched-day.leave .dsched-tag { color: #c98a1f; }
+.dsched-mark { position: absolute; top: 6px; right: 8px; font-size: 10px; font-weight: 700; color: var(--accent-text); }
+@media (max-width: 700px) { .dsched-day { min-height: 64px; padding: 4px; } .dsched-iv { font-size: 9px; padding: 0 3px; } .dsched-mark { display: none; } }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { api, ApiError, BLOCK_KINDS, blockKind, errorText, type Barber, type BlockKind, type BlockOccurrence, type Booking, type Client, type Location, type Me, type Service, type Slot, type TimeOff } from '../api';
+import { api, ApiError, BLOCK_KINDS, blockKind, errorText, hoursOn, type Barber, type BlockKind, type BlockOccurrence, type Booking, type Client, type Location, type Me, type Service, type Slot, type TimeOff } from '../api';
 import { Field, Loading, Modal, TopBar, useAction, useLoad } from '../ui';
 import { BOOKINGS_CHANGED } from '../Requests';
 import { addDays, date, dayOf, hm, lei, localToIso, longDate, minutesOf, STATUS, time, today } from '../util';
@@ -187,8 +187,8 @@ export function CalendarPage({ me }: { me: Me }) {
   const [startMin, endMin] = useMemo(() => {
     let s = 9 * 60,
       e = 20 * 60;
-    const wds = days.map(weekdayOf);
-    const hrs = cols.flatMap((b) => b.hours.filter((h) => wds.includes(h.weekday)));
+    // Programul fiecărei zile afișate: cel special pus pe dată (ex. o duminică lucrătoare) sau cel săptămânal.
+    const hrs = cols.flatMap((b) => days.flatMap((d) => hoursOn(b, d)));
     if (hrs.length) {
       s = Math.min(...hrs.map((h) => h.start));
       e = Math.max(...hrs.map((h) => h.end));
@@ -710,12 +710,11 @@ export function CalendarPage({ me }: { me: Me }) {
               </div>
               {week
                 ? days.map((d) => {
-                    const wd = weekdayOf(d);
                     return column(
                       d,
                       d,
                       single,
-                      cols.flatMap((b) => b.hours.filter((h) => h.weekday === wd)),
+                      cols.flatMap((b) => hoursOn(b, d)),
                       shown.filter((x) => dayOf(x.start) === d),
                       cols.length > 1,
                     );
@@ -725,7 +724,7 @@ export function CalendarPage({ me }: { me: Me }) {
                       b.id,
                       day,
                       b.id,
-                      b.hours.filter((h) => h.weekday === weekdayOf(day)),
+                      hoursOn(b, day),
                       shown.filter((x) => x.barberId === b.id),
                       false,
                     ),

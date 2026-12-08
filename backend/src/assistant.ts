@@ -5,6 +5,7 @@ import { getBusiness } from './db';
 import { HttpError, type AppEnv, type Env } from './env';
 import { onlinePaymentsOn } from './payments';
 import { addDays, iso, localDay, weekdayOf } from './time';
+import { dayOverrides } from './dayHours';
 import { aiOf } from './translate';
 import { discounted, serviceOffers } from './offers';
 import { localizeText } from './contentI18n';
@@ -95,6 +96,7 @@ async function systemPrompt(env: Env, ctx: Ctx, lang: string, loggedIn: boolean)
   const hours = await env.DB.prepare(
     `SELECT h.barber_id, h.weekday, h.start_min, h.end_min FROM working_hours h JOIN barbers b ON b.id = h.barber_id WHERE b.active = 1 ORDER BY h.weekday, h.start_min`,
   ).all<{ barber_id: string; weekday: number; start_min: number; end_min: number }>();
+  const special = await dayOverrides(env, today, addDays(today, 14));
   const program = ctx.barbers
     .map((b) => {
       const rows = hours.results.filter((h) => h.barber_id === b.id);
@@ -106,7 +108,9 @@ async function systemPrompt(env: Env, ctx: Ctx, lang: string, loggedIn: boolean)
         .filter(Boolean)
         .join('; ');
       const loc = ctx.locations.length > 1 ? ctx.locations.find((l) => l.id === b.location_id) : null;
-      return `- ${b.name} (id ${b.id}, ${b.role}${loc ? `, locația ${loc.name}` : ''}): ${txt || 'fără program'}`;
+      // Zilele cu program special (ex. o duminică lucrătoare sau o zi liberă) din următoarele 2 săptămâni.
+      const sp = (special.get(b.id) ?? []).map((d) => `${d.day}: ${d.hours.length ? d.hours.map((h) => `${hm(h.start)}-${hm(h.end)}`).join(', ') : 'liber'}`).join('; ');
+      return `- ${b.name} (id ${b.id}, ${b.role}${loc ? `, locația ${loc.name}` : ''}): ${txt || 'fără program'}${sp ? ` (excepții pe date: ${sp})` : ''}`;
     })
     .join('\n');
   const services = ctx.services
