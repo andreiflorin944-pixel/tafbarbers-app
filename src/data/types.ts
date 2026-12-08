@@ -84,6 +84,7 @@ export type Booking = {
   paidAmount?: number | null;
   onlinePaid?: number | null; // plătită cu cardul din aplicație
   onlineRefunded?: boolean;
+  onlineCredited?: boolean; // anulată: plata a rămas sold în contul clientului
   payDue?: number | null; // echipa a cerut plata în aplicație: suma de plătit acum (null = nimic de plătit)
   requestOutcome?: 'accepted' | 'refused' | 'expired' | null;
   refuseReason?: string | null;
@@ -137,6 +138,8 @@ export type Me = {
   legalPending?: boolean;
   /** Și-a deblocat deja reducerea „Urmărește-ne pe rețele” (o singură dată pe cont). */
   socialPromoClaimed?: boolean;
+  /** Sold din plăți cu cardul ale unor programări anulate (lei); se folosește singur la următoarea programare. */
+  credit?: number;
 };
 
 /** O poză din TAF Identity. `addedBy` apare doar la pozele urcate de echipă. */

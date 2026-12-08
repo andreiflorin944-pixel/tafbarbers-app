@@ -14,6 +14,9 @@ type Payment = {
   clientName: string;
   clientPhone?: string;
   amount: number;
+  /** Sold rămas în contul clientului din această plată (programare anulată); se folosește singur la următoarea programare. */
+  credit: number;
+  refundedAmount: number;
   status: 'paid' | 'refunded' | 'to_refund';
   note: string;
   stripeRef: string;
@@ -22,7 +25,7 @@ type Payment = {
   refundedAt: string | null;
   refundedBy: string | null;
 };
-type List = { from: string; to: string; items: Payment[]; totals: { count: number; paid: number; refunded: number; toRefund: number; toRefundCount: number } };
+type List = { from: string; to: string; items: Payment[]; totals: { credit: number; count: number; paid: number; refunded: number; toRefund: number; toRefundCount: number } };
 
 const STATUS: Record<Payment['status'], { label: string; pill: string }> = {
   paid: { label: 'Plătită', pill: 'completed' },
@@ -51,6 +54,13 @@ export function PaymentsPage({ me }: { me: Me }) {
       setMsg(r.refunded ? `Returnarea de ${lei(p.amount)} a fost acceptată de Stripe.` : 'Stripe tot n-a acceptat returnarea. Returneaz-o din contul Stripe și apasă „Am returnat-o”.');
       list.reload();
     });
+  const refundCredit = (p: Payment) =>
+    run(async () => {
+      if (!confirm(`Returnezi pe card ${lei(p.credit)} clientului ${p.clientName || ''}? Banii pleacă înapoi pe cardul cu care a plătit, iar soldul lui din cont scade cu această sumă.`)) return;
+      const r = await api<{ refunded: number }>('POST', `/admin/payments/${p.id}/refund-credit`);
+      setMsg(`Am trimis returnarea de ${lei(r.refunded / 100)} la Stripe. Banii ajung pe cardul clientului în câteva zile.`);
+      list.reload();
+    });
   const manual = (p: Payment) =>
     run(async () => {
       if (!confirm(`Ai returnat ${lei(p.amount)} clientului ${p.clientName || ''} (din contul Stripe → Payments → Refund)? Plata va apărea „Returnată”.`)) return;
@@ -66,8 +76,9 @@ export function PaymentsPage({ me }: { me: Me }) {
         <h1>Plăți online</h1>
       </div>
       <p className="muted small" style={{ marginTop: -8, maxWidth: 820 }}>
-        Tot ce s-a plătit cu cardul din aplicație (programări, comenzi, carduri cadou, abonamente). La anulare banii se returnează singuri pe card; o plată
-        care nu s-a putut returna singură apare „De returnat”: o returnezi din contul Stripe și apoi apeși „Am returnat-o”. Setările sunt la{' '}
+        Tot ce s-a plătit cu cardul din aplicație (programări, comenzi, carduri cadou, abonamente). La o programare anulată banii NU se returnează singuri:
+        rămân <b>sold în contul clientului</b> și se folosesc singuri la următoarea lui programare. Doar tu îi poți returna pe card, cu butonul „Returnează pe card”.
+        O plată care nu s-a putut returna apare „De returnat”: o returnezi din contul Stripe și apoi apeși „Am returnat-o”. Setările sunt la{' '}
         {me.owner ? <a href="#/settings/plati">Setări → Plăți online</a> : 'Setări → Plăți online'}.
       </p>
 
@@ -82,6 +93,7 @@ export function PaymentsPage({ me }: { me: Me }) {
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Toate</option>
             <option value="paid">Plătite</option>
+            <option value="credit">Sold în cont (oricând)</option>
             <option value="to_refund">De returnat</option>
             <option value="refunded">Returnate</option>
           </select>
@@ -105,6 +117,10 @@ export function PaymentsPage({ me }: { me: Me }) {
             <div className="card stat">
               <div className="v">{lei(d.totals.paid)}</div>
               <div className="l">Încasat online (păstrat)</div>
+            </div>
+            <div className="card stat" style={d.totals.credit ? { borderColor: 'var(--accent, #c9a24a)' } : undefined}>
+              <div className="v">{lei(d.totals.credit)}</div>
+              <div className="l">Sold în conturile clienților</div>
             </div>
             <div className="card stat">
               <div className="v">{lei(d.totals.refunded)}</div>
@@ -157,6 +173,12 @@ export function PaymentsPage({ me }: { me: Me }) {
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{lei(p.amount)}</td>
                       <td>
                         <span className={`pill ${STATUS[p.status].pill}`}>{STATUS[p.status].label}</span>
+                        {p.credit > 0 && p.status === 'paid' ? (
+                          <div className="small" style={{ fontWeight: 700 }}>
+                            Sold în cont: {lei(p.credit)}
+                          </div>
+                        ) : null}
+                        {p.refundedAmount > 0 && p.status === 'paid' ? <div className="muted small">Returnat pe card: {lei(p.refundedAmount)}</div> : null}
                         {p.note ? <div className="muted small">{p.note}</div> : null}
                         {p.refundedAt ? (
                           <div className="muted small">
@@ -171,6 +193,11 @@ export function PaymentsPage({ me }: { me: Me }) {
                       </td>
                       {me.owner ? (
                         <td style={{ whiteSpace: 'nowrap' }}>
+                          {p.status === 'paid' && p.credit > 0 ? (
+                            <button className="ghost sm" disabled={busy} onClick={() => refundCredit(p)}>
+                              Returnează pe card {lei(p.credit)}
+                            </button>
+                          ) : null}
                           {p.status === 'to_refund' ? (
                             <div className="grid" style={{ gap: 4 }}>
                               <button className="ghost sm" disabled={busy} onClick={() => retry(p)}>

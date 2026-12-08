@@ -26,7 +26,7 @@ export type Debt = {
   settledByName: string | null;
 };
 export type FreeService = { id: string; bookingId: string; at: string; serviceName: string; barberName: string; value: number; givenByName: string | null; bonusTitle: string | null };
-export type Wallet = { subscriptions: Subscription[]; giftCards: ClientGiftCard[]; debts: Debt[] };
+export type Wallet = { subscriptions: Subscription[]; giftCards: ClientGiftCard[]; debts: Debt[]; credit?: number };
 
 const METHOD: Record<string, string> = { cash: 'numerar', card: 'card (POS)', transfer: 'transfer' };
 
@@ -192,7 +192,8 @@ export function WalletBox({ clientId, onUseGift, giftsOnly }: { clientId: string
   const subs = giftsOnly ? [] : w.data.subscriptions;
   const gifts = w.data.giftCards;
   const debts = giftsOnly ? [] : (w.data.debts ?? []);
-  if (!subs.length && !gifts.length && !debts.length) return giftsOnly ? null : <div className="muted small">Nu are abonament activ și nici card cadou.</div>;
+  const credit = giftsOnly ? 0 : (w.data.credit ?? 0);
+  if (!subs.length && !gifts.length && !debts.length && !credit) return giftsOnly ? null : <div className="muted small">Nu are abonament activ și nici card cadou.</div>;
   return (
     <div className="drawer-card" style={{ border: `1px solid ${debts.length ? 'var(--danger, #d33)' : 'var(--gold)'}` }}>
       {debts.length ? (
@@ -203,6 +204,12 @@ export function WalletBox({ clientId, onUseGift, giftsOnly }: { clientId: string
               {debtLine(d)}
             </div>
           ))}
+        </div>
+      ) : null}
+      {credit ? (
+        <div className="small">
+          💳 <b>Sold în cont: {lei(credit)}</b>
+          <div className="muted">Din plăți cu cardul ale unor programări anulate. Se folosește singur la următoarea programare; îl returnezi pe card din Plăți online.</div>
         </div>
       ) : null}
       {subs.map((s) => (

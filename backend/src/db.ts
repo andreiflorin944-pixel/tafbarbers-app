@@ -219,6 +219,7 @@ export type BookingRow = {
   pay_method?: string | null;
   online_paid_bani?: number | null;
   online_refunded_at?: string | null;
+  online_credited_at?: string | null;
   pay_request_bani?: number | null;
   pay_requested_at?: string | null;
   cancelled_by?: string | null;
@@ -285,9 +286,10 @@ export const booking = (r: BookingRow) => ({
   // Partea plătită cu un card cadou (separat de `paidAmount`, care e ce s-a plătit în plus).
   giftAmount: r.gift_bani ? r.gift_bani / 100 : null,
   payMethod: r.pay_method ?? null,
-  // Plătită din aplicație cu cardul (Stripe), înainte de vizită; la anulare banii se returnează singuri.
+  // Plătită din aplicație cu cardul (Stripe), înainte de vizită (sau din soldul clientului); la anulare banii rămân sold în contul clientului.
   onlinePaid: r.online_paid_bani ? r.online_paid_bani / 100 : null,
   onlineRefunded: !!r.online_refunded_at,
+  onlineCredited: !!r.online_credited_at && !r.online_refunded_at,
   // Cererea de plată în aplicație trimisă de echipă; `payDue` = cât mai are clientul de plătit din aplicație (null = nimic).
   payRequest: r.pay_request_bani ? r.pay_request_bani / 100 : null,
   payRequestedAt: r.pay_requested_at ?? null,

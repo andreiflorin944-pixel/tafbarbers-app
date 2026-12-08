@@ -163,6 +163,11 @@ export default function StaffHome() {
                       <Text style={[ui.cardTitle, { flexShrink: 1 }]} numberOfLines={1}>
                         {b.clientName || b.clientPhone}
                       </Text>
+                      {b.onlinePaid && !b.onlineRefunded && b.status !== 'cancelled' ? (
+                        <View style={{ backgroundColor: '#1f9d55', borderRadius: 999, paddingHorizontal: 7, paddingVertical: 1 }}>
+                          <Text style={{ color: '#fff', fontSize: 11, fontWeight: '800' }}>💳 {t('cal.paid')}</Text>
+                        </View>
+                      ) : null}
                     </View>
                     {(b.lateMin || b.lateNote) && b.status === 'confirmed' ? (
                       <Text style={{ color: colors.gold, fontWeight: '700', fontSize: 13 }} numberOfLines={2}>

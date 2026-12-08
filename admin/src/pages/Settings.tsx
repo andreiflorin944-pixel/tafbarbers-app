@@ -101,6 +101,63 @@ function Copy({ text }: { text: string }) {
  * Plata online cu cardul (Stripe): starea, ce lipsește și pașii de pornire. Cheile nu se văd niciodată aici (doar dacă există),
  * iar din cheia secretă se arată doar dacă e de test sau live.
  */
+type PayAlert = { push: boolean; email: boolean; sms: boolean; phone: string; extraEmail: string };
+
+/** „Anunță-mă la fiecare plată cu cardul”: notificare în aplicația echipei, e-mail și SMS pe numărul tău (nu apare la clienți). */
+function PaymentAlert() {
+  const st = useLoad(() => api<PayAlert>('GET', '/admin/payments/alert'));
+  const [v, setV] = useState<PayAlert | null>(null);
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  useEffect(() => {
+    if (st.data) setV(st.data);
+  }, [st.data]);
+  if (!v) return <Loading error={st.error} />;
+  const set = (x: Partial<PayAlert>) => {
+    setSaved(false);
+    setV({ ...v, ...x });
+  };
+  const save = () =>
+    run(async () => {
+      setV(await api<PayAlert>('PUT', '/admin/payments/alert', v));
+      setSaved(true);
+    });
+  return (
+    <div className="card" style={{ background: 'var(--card-alt)', display: 'grid', gap: 8 }}>
+      <b>Anunță-mă la fiecare plată cu cardul</b>
+      <div className="muted small">
+        Când un client plătește cu cardul (programare, card cadou, comandă, abonament), primești imediat anunțul. Programarea plătită are în calendar eticheta „💳 Plătit”.
+      </div>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="checkbox" checked={v.push} onChange={(e) => set({ push: e.target.checked })} />
+        Notificare pe telefon (aplicația echipei; o primește și frizerul programării)
+      </label>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="checkbox" checked={v.email} onChange={(e) => set({ email: e.target.checked })} />
+        E-mail (la adresa contului tău de proprietar)
+      </label>
+      <Field label="Încă un e-mail (opțional)">
+        <input type="email" value={v.extraEmail} placeholder="ex. contact@tafbarbers.ro" onChange={(e) => set({ extraEmail: e.target.value })} />
+      </Field>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="checkbox" checked={v.sms} onChange={(e) => set({ sms: e.target.checked })} />
+        SMS
+      </label>
+      <Field label="Numărul tău pentru SMS (nu apare nicăieri la clienți)">
+        <input type="tel" value={v.phone} placeholder="07xx xxx xxx" onChange={(e) => set({ phone: e.target.value })} />
+      </Field>
+      {v.sms && !v.phone ? <div className="err small">Scrie numărul tău, altfel SMS-ul nu pleacă.</div> : null}
+      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <button disabled={busy} onClick={save}>
+          Salvează
+        </button>
+        {saved ? <span className="success small">Salvat.</span> : null}
+        {error ? <span className="err small">{error}</span> : null}
+      </div>
+    </div>
+  );
+}
+
 function OnlinePayments() {
   const st = useLoad(() => api<PayStatus>('GET', '/admin/payments/status'));
   const s = st.data;
@@ -123,7 +180,7 @@ function OnlinePayments() {
           </div>
           <div className="muted small">
             {s.on
-              ? 'Clienții pot plăti din aplicație programările, comenzile, cardurile cadou și abonamentele, iar echipa poate cere plata în aplicație. La anulare, banii se returnează singuri pe card.'
+              ? 'Clienții pot plăti din aplicație programările, comenzile, cardurile cadou și abonamentele, iar echipa poate cere plata în aplicație. La o programare anulată banii rămân sold în contul clientului (se folosesc la următoarea programare); doar tu îi returnezi pe card, din Plăți online.'
               : 'Până pornește, totul se plătește la salon și butoanele de plată online nu apar în aplicație.'}
           </div>
           <table>
@@ -171,6 +228,8 @@ function OnlinePayments() {
               ) : null}
             </tbody>
           </table>
+
+          <PaymentAlert />
 
           <b>Adresa webhook-ului (o lipești în Stripe)</b>
           <Copy text={s.webhookUrl} />

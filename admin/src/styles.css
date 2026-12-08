@@ -597,3 +597,7 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .cal-ghost.clash { --c: var(--danger); }
 .cal-ghost.clash span { color: var(--danger); }
 .move-warn { margin: 10px 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #e0a400 16%, transparent); border: 1px solid color-mix(in srgb, #e0a400 55%, transparent); }
+
+/* Programare plătită cu cardul (din aplicație sau din soldul clientului): se vede din prima în calendar și în panou. */
+.cal-paid { display: inline-block; margin-right: 4px; padding: 0 6px; border-radius: 999px; background: #1f9d55; color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; vertical-align: 1px; }
+.paid-banner { border: 1px solid #1f9d55; background: color-mix(in srgb, #1f9d55 14%, transparent); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; }

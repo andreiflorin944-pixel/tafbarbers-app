@@ -5,7 +5,7 @@ import { HttpError, onlinePaymentsOn, type Env } from './env';
 import { accessFor, availability } from './availability';
 import { sendTemplate } from './sendTemplate';
 import { addDays, formatLocal, iso, localDay } from './time';
-import { MIN_BANI, refundBooking } from './payments';
+import { applyCredit, creditBooking, MIN_BANI } from './payments';
 import type { TplEvent } from './templates';
 import { checkWaitlist, closeOnBooking } from './waitlist';
 import { locationVars } from './locations';
@@ -179,6 +179,8 @@ export async function createBooking(
     }
   }
 
+  // Clientul are sold din plăți cu cardul ale unor programări anulate: soldul plătește programarea nouă („💳 Plătit”).
+  if (!requested && input.clientId !== WALKIN_ID) await applyCredit(env, id).catch((e) => console.error('apply credit', id, e));
   const created = (await getBooking(env, id))!;
   // Clientul are acum programare confirmată în ziua aceea: iese de pe lista de așteptare pentru serviciul ăsta.
   // O cerere încă neconfirmată nu-l scoate: dacă e refuzată, expiră sau o retrage, rămâne pe listă (se închide la acceptare).
@@ -207,11 +209,11 @@ export async function cancelBooking(env: Env, id: string, by: 'client' | 'admin'
     .bind(iso(new Date()), by === 'client' ? 'client' : 'staff', adminId ?? null, id)
     .run();
   if (!r.meta.changes) throw new HttpError(409, 'not_cancellable');
-  // Plătită online: banii se întorc singuri pe card.
+  // Plătită online: banii NU se returnează singuri, rămân sold în contul clientului (doar proprietarul returnează, din panou).
   try {
-    await refundBooking(env, id);
+    await creditBooking(env, id);
   } catch (e) {
-    console.error('refund on cancel', id, e);
+    console.error('credit on cancel', id, e);
   }
   const updated = (await getBooking(env, id))!;
   // Clientul care anulează singur primește confirmarea anulării (ca la Barberly), pe canalele bifate la „Programare anulată de client”.
@@ -485,6 +487,7 @@ export async function acceptRequest(env: Env, id: string, adminId: string | null
     .bind(now, adminId, id, now)
     .run();
   if (!r.meta.changes) throw new HttpError(409, await whyNotPending(env, id));
+  await applyCredit(env, id).catch((e) => console.error('apply credit', id, e));
   const b = (await getBooking(env, id))!;
   await closeOnBooking(env, b.clientId, b.serviceId, b.start);
   await notifyBooking(env, b, 'confirm');

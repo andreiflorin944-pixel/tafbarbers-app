@@ -2,7 +2,7 @@ import { blocksForDay, blocksTime, BLOCK_LABELS, type BlockKind } from './blocks
 import { extraQuotes } from './bookingExtras';
 import { createBooking, getBooking, HOLDS_SLOT, logBookingEvent } from './bookings';
 import { HttpError, type Env } from './env';
-import { refundBooking } from './payments';
+import { creditBooking } from './payments';
 import { barberHours } from './scheduleConflicts';
 import { addDays, iso, localDay, localMinutes, localToUtc, weekdayOf } from './time';
 
@@ -181,9 +181,9 @@ export async function cancelSeriesFrom(env: Env, bookingId: string, adminId: str
     if (!u.meta.changes) continue;
     n++;
     try {
-      await refundBooking(env, r.id);
+      await creditBooking(env, r.id);
     } catch (e) {
-      console.error('refund on series cancel', r.id, e);
+      console.error('credit on series cancel', r.id, e);
     }
   }
   return { cancelled: n };

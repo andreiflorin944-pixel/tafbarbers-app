@@ -114,7 +114,7 @@ export const TEMPLATE_DEFS: Record<TplEvent, Def> = {
       pushTitle: 'Programare anulată',
       pushBody: 'Ai anulat ##servicename##, ##datetime##. Alege altă oră când vrei.',
       emailSubject: 'Ai anulat programarea · ##businessname##',
-      emailBody: 'Salut ##customerfirstname##, ai anulat programarea: ##servicename## cu ##barbername##, ##datetime##. Dacă ai plătit-o online, banii se întorc singuri pe card. Te așteptăm altă dată; te programezi din aplicație.',
+      emailBody: 'Salut ##customerfirstname##, ai anulat programarea: ##servicename## cu ##barbername##, ##datetime##. Dacă ai plătit-o online, banii rămân în contul tău și se folosesc la următoarea programare. Te așteptăm altă dată; te programezi din aplicație.',
     },
     en: {
       sms: 'You cancelled your ##businessname## booking on ##datetime##. See you another time; book again in the app.',

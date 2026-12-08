@@ -155,7 +155,7 @@ export default function Bookings() {
         <Text style={styles.muted}>
           {t('common.with', { name: barberById(b.barberId)?.name ?? b.barberName ?? '' })} ·{' '}
           {b.payment === 'subscription' ? t('bookings.onSubscription') : t('common.lei', { n: (b.payment === 'paid' ? b.paidAmount : (b.price ?? service?.price)) ?? 0 })}
-          {b.onlinePaid ? (b.onlineRefunded ? t('bookings.refunded') : t('bookings.paidOnline')) : ''}
+          {b.onlinePaid ? (b.onlineRefunded ? t('bookings.refunded') : b.onlineCredited ? t('bookings.credited') : t('bookings.paidOnline')) : ''}
         </Text>
         {(b.lateMin || b.lateNote) && b.status === 'confirmed' ? (
           <Text style={{ color: colors.gold, fontWeight: '600' }}>
@@ -233,6 +233,9 @@ export default function Bookings() {
     <Screen tab>
       <Title>{t('bookings.title')}</Title>
       <PayDueBanner />
+      {user?.credit ? (
+        <Text style={{ color: colors.gold, fontWeight: '700', marginBottom: space.sm }}>💳 {t('bookings.creditBalance', { amount: user.credit })}</Text>
+      ) : null}
       <Segmented options={[t('bookings.upcoming'), t('bookings.past')]} value={tab} onChange={setTab} />
       {tab === 0 && waiting.length > 0 ? (
         <View style={{ gap: space.sm }}>

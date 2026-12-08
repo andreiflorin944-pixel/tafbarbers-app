@@ -52,6 +52,7 @@ export type StaffBooking = {
   paidAmount?: number | null;
   onlinePaid?: number | null;
   onlineRefunded?: boolean;
+  onlineCredited?: boolean; // anulată: plata a rămas sold în contul clientului
   payMethod?: string | null; // cash | card | transfer | online | app (= plata cerută în aplicație, încă neplătită)
   payRequest?: number | null; // suma cerută în aplicație
   payDue?: number | null; // cât mai are clientul de plătit din aplicație
