@@ -491,7 +491,7 @@ adminRoutes.put('/settings', ownerOnly, async (c) => {
   const b = await c.req.json<Record<string, unknown>>();
   const allowed = [
     'name', 'tagline', 'description', 'address', 'phone', 'website', 'instagram', 'facebook', 'tiktok',
-    'slotStepMin', 'cancelHours', 'minLeadMin', 'maxDaysAhead', 'cancellationPolicy',
+    'slotStepMin', 'cancelHours', 'moveHours', 'minLeadMin', 'maxDaysAhead', 'cancellationPolicy',
     'legalName', 'cui', 'regCom', 'legalAddress', 'legalEmail',
   ];
   const next = { ...cur } as Record<string, unknown>;

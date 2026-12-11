@@ -222,6 +222,8 @@ export type Business = {
   googleRating?: number | null;
   googleReviews?: number | null;
   cancelHours?: number;
+  /** Mutarea din aplicație: până cu atâtea ore înainte (Setări → Reguli de programare). */
+  moveHours?: number;
   maxDaysAhead?: number; // cu câte zile înainte se poate programa (Setări → Reguli de programare)
   cancellationPolicy?: string;
   // 0 = duminică ... 6 = sâmbătă; null = închis

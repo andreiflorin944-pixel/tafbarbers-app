@@ -22,6 +22,8 @@ export type Business = {
   timezone: string;
   slotStepMin: number;
   cancelHours: number;
+  /** Mutarea programării din aplicație: până cu atâtea ore înainte (0 = clientul nu o poate muta singur). */
+  moveHours?: number;
   minLeadMin?: number;
   maxDaysAhead?: number;
   cancellationPolicy?: string;
@@ -80,6 +82,7 @@ const DEFAULT_BUSINESS: Business = {
   timezone: 'Europe/Bucharest',
   slotStepMin: 15,
   cancelHours: 12,
+  moveHours: 2,
   minLeadMin: 30,
   maxDaysAhead: 30,
   requireApproval: false,

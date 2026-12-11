@@ -108,6 +108,7 @@ function RootStack() {
       <Stack.Screen name="book/service" options={{ title: t('nav.pickService') }} />
       <Stack.Screen name="book/barber" options={{ title: t('nav.pickBarber') }} />
       <Stack.Screen name="book/time" options={{ title: t('nav.pickTime') }} />
+      <Stack.Screen name="book/move" options={{ title: t('move.title') }} />
       <Stack.Screen name="book/confirm" options={{ title: t('nav.confirm') }} />
       <Stack.Screen name="book/success" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="login" options={{ title: 'TAF Barber’s', presentation: 'modal', headerLeft: () => <HeaderBack /> }} />
