@@ -305,6 +305,8 @@ publicRoutes.post('/auth/otp', async (c) => {
   const client = await c.env.DB.prepare('SELECT email, blocked_at FROM clients WHERE phone = ?').bind(phone).first<{ email: string | null; blocked_at: string | null }>();
   // Cont blocat din panou: nu trimitem niciun cod (nici SMS, nici e-mail).
   if (client?.blocked_at) throw new HttpError(403, 'account_blocked');
+  // Numărul a fost îmbinat de salon în altă fișă a clientului (Posibile duplicate): intră cu celălalt număr sau cu e-mailul.
+  if (!client && (await c.env.DB.prepare('SELECT 1 FROM client_phones WHERE phone = ?').bind(phone).first())) throw new HttpError(409, 'phone_merged');
   if (channel === 'email' && client) {
     // Contul există deja: codul merge doar pe adresa salvată în el, altfel oricine ar putea
     // intra în contul altcuiva scriind numărul lui și propriul e-mail.

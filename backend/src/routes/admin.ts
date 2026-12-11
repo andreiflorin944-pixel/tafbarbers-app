@@ -101,6 +101,7 @@ import { getAppearance, isImageUrl, MEDIA_MAX, MEDIA_TYPES, saveAppearance } fro
 import { addAlbumPhoto, BARBER_ALBUM_COL, deleteAlbumPhoto, getAlbum } from '../barberAlbum';
 import { cancelDebt, clientDebts, settleDebts } from '../debts';
 import { WALKIN_ID } from '../walkin';
+import { clientIdByPhone, duplicateSummary, markNotDuplicates, mergeClients, pickKeep, profiles as mergeProfiles, scanDuplicates } from '../clientMerge';
 
 /** Iconițele pe care le poate avea un banner (nume din Ionicons; aplicația folosește varianta cu contur). */
 const PROMO_ICONS: string[] = ['pricetag', 'flame', 'school', 'bag-handle', 'cut', 'sparkles', 'star', 'diamond', 'gift', 'water', 'hourglass', 'trophy', 'people', 'ribbon', 'flash', 'heart'];
@@ -1207,6 +1208,11 @@ adminRoutes.post('/bookings', async (c) => {
   const phone = cl ? '' : normalizePhone(b.phone);
   if (!cl) cl = await c.env.DB.prepare('SELECT id, name FROM clients WHERE phone = ?').bind(phone).first<{ id: string; name: string }>();
   if (!cl) {
+    // Număr îmbinat într-o fișă (Posibile duplicate): programarea merge pe fișa păstrată.
+    const merged = await clientIdByPhone(c.env, phone);
+    if (merged) cl = await c.env.DB.prepare('SELECT id, name FROM clients WHERE id = ?').bind(merged).first<{ id: string; name: string }>();
+  }
+  if (!cl) {
     cl = { id: newId('cl'), name: (b.name ?? '').trim() };
     await c.env.DB.prepare('INSERT INTO clients (id, phone, name, marketing_push) VALUES (?, ?, ?, 0)').bind(cl.id, phone, cl.name.slice(0, 80)).run();
   } else if (!b.walkIn && !cl.name && b.name?.trim()) {
@@ -1781,6 +1787,8 @@ adminRoutes.post('/clients', async (c) => {
   const birth = b.birthDate ? parseBirthDate(String(b.birthDate)) : null;
   const ex = await c.env.DB.prepare('SELECT id, deleted_at FROM clients WHERE phone = ?').bind(phone).first<{ id: string; deleted_at: string | null }>();
   if (ex) throw new HttpError(409, ex.deleted_at ? 'client_deleted' : 'client_exists');
+  // Numărul a fost îmbinat într-o fișă (Posibile duplicate): clientul există deja.
+  if (await clientIdByPhone(c.env, phone)) throw new HttpError(409, 'client_exists');
   const id = newId('cl');
   await c.env.DB.prepare('INSERT INTO clients (id, phone, name, email, birth_date, notes, marketing_push, marketing_email, marketing_sms) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0)')
     .bind(id, phone, name, email, birth, String(b.notes ?? '').trim().slice(0, 2000))
@@ -1839,6 +1847,13 @@ adminRoutes.post('/clients/import', ownerOnly, async (c) => {
       .all<Existing>();
     for (const x of r.results) existing.set(x.phone, x);
   }
+  // Numere îmbinate în altă fișă (Posibile duplicate): nu se mai face fișă nouă, iar istoricul fișei păstrate nu se suprascrie.
+  const merged = new Set<string>();
+  const loose = phones.filter((p) => !existing.has(p));
+  if (loose.length) {
+    const r = await c.env.DB.prepare(`SELECT phone FROM client_phones WHERE phone IN (${loose.map(() => '?').join(',')})`).bind(...loose).all<{ phone: string }>();
+    for (const x of r.results) merged.add(x.phone);
+  }
   const seen = new Set<string>();
   const stmts: D1PreparedStatement[] = [];
   // Istoricul din Barberly (vizite, sume, anulări...): se scrie peste cel importat înainte, ca reimportul să-l actualizeze.
@@ -1895,6 +1910,10 @@ adminRoutes.post('/clients/import', ownerOnly, async (c) => {
     const name = str(r.name, 80);
     const notes = str(r.notes, 2000);
     const ex = existing.get(phone);
+    if (!ex && merged.has(phone)) {
+      res.skipped.push({ row, reason: 'numărul a fost îmbinat în altă fișă (Posibile duplicate)' });
+      continue;
+    }
     const hist = history(r.history);
     if (!ex) {
       const extra = { ...hist } as Record<string, unknown>;
@@ -1951,6 +1970,30 @@ adminRoutes.post('/clients/:id/block', ownerOnly, async (c) => {
 adminRoutes.delete('/clients/:id/block', ownerOnly, async (c) => {
   await unblockClient(c.env, c.req.param('id')!);
   return c.json({ ok: true });
+});
+
+// --- Clienți dublați (Clienți → Posibile duplicate), doar proprietarul ---
+adminRoutes.get('/clients/duplicates', ownerOnly, async (c) => c.json(await scanDuplicates(c.env)));
+adminRoutes.get('/clients/duplicates/summary', ownerOnly, async (c) => c.json(await duplicateSummary(c.env)));
+adminRoutes.post('/clients/duplicates/not-same', ownerOnly, async (c) => {
+  const b = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
+  return c.json(await markNotDuplicates(c.env, b.ids, c.get('admin').adminId));
+});
+// Cele două fișe alăturate, înainte de îmbinare (și din fișa clientului: „Îmbină cu alt client”).
+adminRoutes.get('/clients/merge/preview', ownerOnly, async (c) => {
+  const keep = c.req.query('keep') ?? '';
+  const remove = c.req.query('remove') ?? '';
+  const list = await mergeProfiles(c.env, [keep, remove]);
+  if (list.length !== 2) throw new HttpError(404, 'client_not_found');
+  const raw = await c.env.DB.prepare('SELECT id, name, email, birth_date FROM clients WHERE id IN (?, ?)').bind(keep, remove).all<{ id: string; name: string; email: string | null; birth_date: string | null }>();
+  const fields = Object.fromEntries(raw.results.map((r) => [r.id, { name: r.name, email: r.email, birthDate: r.birth_date }]));
+  const both = list.filter((p) => p.app).length >= 2 ? 'both_have_app' : list.filter((p) => p.activeSubs > 0).length >= 2 ? 'both_active_subs' : null;
+  return c.json({ profiles: list, fields, suggestedKeep: pickKeep(list), blocked: both });
+});
+adminRoutes.post('/clients/merge', ownerOnly, async (c) => {
+  type Body = { keepId?: string; removeId?: string; pick?: Record<string, 'keep' | 'remove'> };
+  const b = await c.req.json<Body>().catch((): Body => ({}));
+  return c.json(await mergeClients(c.env, String(b.keepId ?? ''), String(b.removeId ?? ''), b.pick ?? {}, c.get('admin').adminId));
 });
 
 adminRoutes.delete('/clients/:id', ownerOnly, async (c) => {
