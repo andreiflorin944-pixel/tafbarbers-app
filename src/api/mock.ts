@@ -261,6 +261,12 @@ export const mockApi: BookingApi = {
     b.status = 'cancelled';
     return delay({ ...b });
   },
+  async moveBooking(token, id, start) {
+    const b = bookings.find((x) => x.id === id && x.phone === token);
+    if (!b) throw new ApiError('booking_not_found', 404);
+    b.start = start;
+    return delay({ ...b });
+  },
   async addBookingExtra(token, id, serviceId) {
     const b = bookings.find((x) => x.id === id && x.phone === token) as (typeof bookings)[number] & { extras?: BookingExtra[]; end?: string };
     const s = services.find((x) => x.id === serviceId);

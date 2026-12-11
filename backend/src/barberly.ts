@@ -1,3 +1,4 @@
+import { clientIdByPhone } from './clientMerge';
 import { Hono, type Context, type Next } from 'hono';
 import { newId, normalizePhone, randomToken, sha256 } from './auth';
 import { getBooking, HOLDS_SLOT, logBookingEvent } from './bookings';
@@ -332,6 +333,11 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
   }
 
   let client = await env.DB.prepare('SELECT id, name FROM clients WHERE phone = ? AND deleted_at IS NULL').bind(p.phone).first<{ id: string; name: string }>();
+  if (!client) {
+    // Numărul a fost îmbinat în altă fișă (Posibile duplicate): programarea merge acolo, fără fișă nouă.
+    const merged = await clientIdByPhone(env, p.phone);
+    if (merged) client = await env.DB.prepare('SELECT id, name FROM clients WHERE id = ?').bind(merged).first<{ id: string; name: string }>();
+  }
   if (!client) {
     client = { id: newId('cl'), name: p.clientName.slice(0, 80) };
     await env.DB.prepare('INSERT INTO clients (id, phone, name, marketing_push) VALUES (?, ?, ?, 0)').bind(client.id, p.phone, client.name).run();

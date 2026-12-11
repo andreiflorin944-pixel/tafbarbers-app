@@ -315,7 +315,7 @@ export async function reportLate(
  * reducerea, pentru jurnal). Ora nouă trebuie să fie liberă, ca la o programare nouă din panou; `force` o pune oricum
  * (peste program, într-o pauză sau peste altă programare: echipa știe ce face). Se folosește doar din panou / aplicația echipei. La mutare clientul primește mesaj (`notify: false` îl oprește).
  */
-export type BookingEdit = { start?: string; barberId?: string; serviceId?: string; price?: number | null; discount?: string | null; force?: boolean; notify?: boolean };
+export type BookingEdit = { start?: string; barberId?: string; serviceId?: string; price?: number | null; discount?: string | null; force?: boolean; notify?: boolean; byClient?: boolean };
 
 export async function editBooking(env: Env, id: string, input: BookingEdit, adminId: string | null) {
   const cur = await getBooking(env, id);
@@ -363,6 +363,8 @@ export async function editBooking(env: Env, id: string, input: BookingEdit, admi
   if (cur.onlinePaid && (priceChanged || serviceChanged)) throw new HttpError(409, 'booking_paid');
   if (!moved && !serviceChanged && !priceChanged) return cur;
 
+  // Clientul care își mută singur programarea: ora a fost verificată cu regulile lui (moveByClient), dar suprapunerea se verifică mereu.
+  const overlapOk = !!input.force && !input.byClient;
   if ((moved || serviceChanged) && !input.force) {
     const slots = await availability(env, { serviceId, barberId, day: localDay(env.TIMEZONE, start), excludeBookingId: id, access: 'staff', anyTime: true, extraServiceIds: extraIds });
     if (!slots.some((s) => Date.parse(s.start) === start.getTime() && s.barberId === barberId)) throw new HttpError(409, 'slot_unavailable');
@@ -375,7 +377,7 @@ export async function editBooking(env: Env, id: string, input: BookingEdit, admi
      WHERE id = ? AND status = 'confirmed'
        AND (? OR NOT EXISTS (SELECT 1 FROM bookings o WHERE o.id != ? AND o.barber_id = ? AND o.status IN ${HOLDS_SLOT} AND o.starts_at < ? AND o.ends_at > ?))`,
   )
-    .bind(barberId, serviceId, iso(start), iso(end), price, barberChanged ? 1 : 0, barberId, moved ? 1 : 0, moved ? 1 : 0, id, input.force ? 1 : 0, id, barberId, iso(end), iso(start))
+    .bind(barberId, serviceId, iso(start), iso(end), price, barberChanged ? 1 : 0, barberId, moved ? 1 : 0, moved ? 1 : 0, id, overlapOk ? 1 : 0, id, barberId, iso(end), iso(start))
     .run();
   if (!r.meta.changes) {
     const now = await env.DB.prepare('SELECT status FROM bookings WHERE id = ?').bind(id).first<{ status: string }>();
@@ -386,7 +388,7 @@ export async function editBooking(env: Env, id: string, input: BookingEdit, admi
   }
   const updated = (await getBooking(env, id))!;
   if (moved) {
-    await logBookingEvent(env, id, 'moved', { from: cur.start, to: updated.start, ...(barberChanged && { fromBarber: cur.barberName, toBarber: updated.barberName }) }, adminId);
+    await logBookingEvent(env, id, 'moved', { from: cur.start, to: updated.start, ...(barberChanged && { fromBarber: cur.barberName, toBarber: updated.barberName }), ...(input.byClient && { by: 'client' }) }, adminId);
   }
   if (serviceChanged) await logBookingEvent(env, id, 'service', { from: cur.serviceName, to: updated.serviceName }, adminId);
   if (priceChanged) {
@@ -400,6 +402,37 @@ export async function editBooking(env: Env, id: string, input: BookingEdit, admi
     await freedSlot(env, cur.start);
   }
   return updated;
+}
+
+/**
+ * Clientul își mută singur programarea (aplicația, „Mută programarea”): altă zi sau altă oră, la același frizer și pentru același serviciu.
+ * Se poate până cu `moveHours` ore înainte (Setări → Reguli de programare, implicit 2). Ora nouă trebuie să fie liberă pentru client,
+ * exact ca la o programare nouă (orele „doar membri”, zilele permise, fără suprapuneri). Serviciile adăugate și plata rămân pe programare.
+ */
+export async function moveByClient(env: Env, id: string, clientId: string, startRaw: unknown) {
+  const cur = await getBooking(env, id);
+  if (!cur || cur.clientId !== clientId) throw new HttpError(404, 'booking_not_found');
+  if (cur.status !== 'confirmed') throw new HttpError(409, 'booking_not_editable');
+  const biz = await getBusiness(env);
+  const hours = Math.max(0, Number(biz.moveHours ?? 2) || 0);
+  if (Date.parse(cur.start) - Date.now() < hours * 3_600_000) throw new HttpError(409, 'too_late_to_move');
+  const start = new Date(String(startRaw ?? ''));
+  if (Number.isNaN(start.getTime())) throw new HttpError(400, 'invalid_start');
+  if (start.getTime() === Date.parse(cur.start)) return cur;
+  const service = await env.DB.prepare('SELECT gift_package FROM services WHERE id = ?').bind(cur.serviceId).first<{ gift_package: number }>();
+  if (!service?.gift_package && localDay(env.TIMEZONE, start) > addDays(localDay(env.TIMEZONE, new Date()), biz.maxDaysAhead ?? 30)) throw new HttpError(400, 'too_far_ahead');
+  const slots = await availability(env, {
+    serviceId: cur.serviceId,
+    barberId: cur.barberId,
+    day: localDay(env.TIMEZONE, start),
+    excludeBookingId: id,
+    access: await accessFor(env, clientId),
+    extraServiceIds: cur.extras.filter((e) => !e.addon).map((e) => e.serviceId),
+    clientId,
+  });
+  if (!slots.some((s) => Date.parse(s.start) === start.getTime() && s.barberId === cur.barberId)) throw new HttpError(409, 'slot_unavailable');
+  // Ora e verificată mai sus pentru client; mutarea propriu-zisă (cu verificarea suprapunerii în aceeași instrucțiune) e cea din panou.
+  return editBooking(env, id, { start: iso(start), force: true, byClient: true }, null);
 }
 
 // --- Cererea de plată în aplicație ---

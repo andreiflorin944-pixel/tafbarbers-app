@@ -269,7 +269,12 @@ publicRoutes.get('/availability', async (c) => {
   const pkg = (await c.env.DB.prepare('SELECT gift_package FROM services WHERE id = ?').bind(serviceId).first<{ gift_package: number }>())?.gift_package;
   if ((day < today && who?.kind !== 'admin') || (!pkg && day > addDays(today, biz.maxDaysAhead ?? 30))) return c.json([]);
   // Panoul, la mutarea unei programări: ora ei de acum contează ca liberă (`exclude` = programarea mutată).
-  const exclude = who?.kind === 'admin' ? c.req.query('exclude') || undefined : undefined;
+  // Clientul, la „Mută programarea”: doar programarea lui (ora ei de acum contează ca liberă).
+  let exclude = who?.kind === 'admin' ? c.req.query('exclude') || undefined : undefined;
+  if (who?.kind === 'client' && c.req.query('exclude')) {
+    const own = await c.env.DB.prepare('SELECT id FROM bookings WHERE id = ? AND client_id = ?').bind(c.req.query('exclude'), who.id).first<{ id: string }>();
+    exclude = own?.id;
+  }
   // `extra=a,b`: servicii adăugate la aceeași programare (durata lor se adună).
   const extraServiceIds = (c.req.query('extra') ?? '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 8);
   return c.json(await availability(c.env, { serviceId, barberId: barberId || null, locationId, day, access, excludeBookingId: exclude, anyTime: who?.kind === 'admin', extraServiceIds, clientId: who?.kind === 'client' ? who.id : null }));
@@ -300,6 +305,8 @@ publicRoutes.post('/auth/otp', async (c) => {
   const client = await c.env.DB.prepare('SELECT email, blocked_at FROM clients WHERE phone = ?').bind(phone).first<{ email: string | null; blocked_at: string | null }>();
   // Cont blocat din panou: nu trimitem niciun cod (nici SMS, nici e-mail).
   if (client?.blocked_at) throw new HttpError(403, 'account_blocked');
+  // Numărul a fost îmbinat de salon în altă fișă a clientului (Posibile duplicate): intră cu celălalt număr sau cu e-mailul.
+  if (!client && (await c.env.DB.prepare('SELECT 1 FROM client_phones WHERE phone = ?').bind(phone).first())) throw new HttpError(409, 'phone_merged');
   if (channel === 'email' && client) {
     // Contul există deja: codul merge doar pe adresa salvată în el, altfel oricine ar putea
     // intra în contul altcuiva scriind numărul lui și propriul e-mail.
