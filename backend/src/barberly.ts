@@ -319,6 +319,12 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
     )
       .bind(p.phone, iso(now))
       .all<{ id: string; starts_at: string; barber_id: string }>();
+    // Mutată deja la noi la aceeași oră (ex. mutată întâi în panou, apoi și în Barberly): nu e programare nouă, doar se pune ora nouă ca referință.
+    const same = prev.results.find((r) => r.starts_at === iso(start) && r.barber_id === barber.id);
+    if (same) {
+      await env.DB.prepare('UPDATE bookings SET barberly_ref = ? WHERE id = ?').bind(refOf(p.phone, start, barber.id), same.id).run();
+      return out('updated', 'Programarea era deja la ora asta la noi.', same.id);
+    }
     if (prev.results.length === 1 && prev.results[0].starts_at !== iso(start)) {
       const id = prev.results[0].id;
       await env.DB.prepare(
@@ -346,6 +352,12 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
   } else if (!client.name && p.clientName) {
     await env.DB.prepare('UPDATE clients SET name = ? WHERE id = ?').bind(p.clientName.slice(0, 80), client.id).run();
   }
+
+  // Clientul are deja la noi programarea asta (același frizer, aceeași oră), de ex. făcută în aplicație și pusă apoi de mână în Barberly: nu se dublează.
+  const already = await env.DB.prepare(`SELECT id FROM bookings WHERE client_id = ? AND barber_id = ? AND starts_at = ? AND status IN ${HOLDS_SLOT} LIMIT 1`)
+    .bind(client.id, barber.id, iso(start))
+    .first<{ id: string }>();
+  if (already) return out('duplicate', 'Clientul are deja programarea asta la noi.', already.id);
 
   const overlap = await env.DB.prepare(`SELECT 1 FROM bookings WHERE barber_id = ? AND status IN ${HOLDS_SLOT} AND starts_at < ? AND ends_at > ? LIMIT 1`)
     .bind(barber.id, iso(end), iso(start))

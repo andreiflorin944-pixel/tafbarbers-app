@@ -157,6 +157,16 @@ try {
   r = await req('POST', '/admin/barberly/push/manual-done', { bookingId: fromBarberly, startsAt: moved2 }, at);
   ok(r.status === 200 && r.body.manual.length === 0, '„Am mutat-o” removes it');
 
+  // E-mail de modificare la ora la care programarea e deja la noi (mutată întâi la noi, apoi și în Barberly): nu se face dublură.
+  r = await req('POST', '/admin/barberly/paste', { subject: `Numirea s-a schimbat: ${later.slice(0, 10)} 13:00 Tata Copil`, text: `Numirea s-a schimbat\nCLIENT\nTata Copil\n+40740000111\nCÂND\n${later.slice(0, 10)} 13:00\nSERVICII\nSkin Fade Haircut / Tuns Skin Fade, Kids Haircut / Tuns Copii (sub 7 ani)\nTotal\n125 lei\nCU\nFlorin` }, at);
+  ok(r.status === 200 && r.body.result === 'updated' && r.body.bookingId === twoId, `change at same time keeps one booking (${r.body?.result}: ${r.body?.detail})`);
+  // Programare nouă în Barberly pusă de mână pentru un client care are deja ora asta la noi: nu se dublează.
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: Tata Copil', text: `Numire nouă: Tata Copil\nCLIENT\nTata Copil\n+40740000111\nCÂND\n${later.slice(0, 10)} 13:00\nSERVICII\nSkin Fade Haircut / Tuns Skin Fade\nCU\nFlorin` }, at);
+  ok(r.status === 200 && r.body.result === 'duplicate' && r.body.bookingId === twoId, `new e-mail for an existing booking not duplicated (${r.body?.result}: ${r.body?.detail})`);
+  const list2 = (await req('GET', `/admin/bookings?from=${later.slice(0, 10)}T00:00:00Z&to=${later.slice(0, 10)}T23:59:59Z`, null, at)).body;
+  const tata = (Array.isArray(list2) ? list2 : list2?.bookings ?? []).filter((x) => x.status !== 'cancelled' && x.start === twoB?.start && x.barberId === twoB?.barberId);
+  ok(tata.length === 1, `only one booking at that time (${tata.length})`);
+
   // Mutată prea aproape de oră (Barberly refuză): ora nouă se ocupă cu o programare nouă, iar cea veche rămâne de anulat de mână.
   const later2 = new Date(Date.parse(later) + 3600_000).toISOString().replace('.000Z', 'Z');
   r = await req('PATCH', `/admin/bookings/${bk.id}`, { start: later2, force: true, notify: false }, at);
