@@ -5,6 +5,7 @@ import { getBusiness, getSetting, setSetting } from './db';
 import { HttpError, type AppEnv, type Env } from './env';
 import { seal, unseal } from './social';
 import { blockOccurrences } from './blocks';
+import { dayOverrides, type DayHours } from './dayHours';
 import { addDays, iso, localDay, localToUtc, roLocal, weekdayOf } from './time';
 import { WALKIN_ID, WALKIN_LABEL, WALKIN_NAME_SQL } from './walkin';
 
@@ -395,18 +396,22 @@ async function wantedBlocks(env: Env, s: PushSettings, now: Date) {
       }
     }
   }
-  const hours = (await env.DB.prepare('SELECT barber_id, weekday, start_min, end_min FROM working_hours').all<{ barber_id: string; weekday: number; start_min: number; end_min: number }>()).results;
-  return { items: items.filter((i) => i.e > now.getTime()), hours };
+  const weekly = (await env.DB.prepare('SELECT barber_id, weekday, start_min, end_min FROM working_hours').all<{ barber_id: string; weekday: number; start_min: number; end_min: number }>()).results;
+  // „Program pe zile”: în zilele cu program special contează acela, nu cel săptămânal.
+  const special = await dayOverrides(env, from, to, barbers);
+  return { items: items.filter((i) => i.e > now.getTime()), hours: { weekly, special } };
 }
 
 /** Bucățile intervalului care cad în orele de lucru ale frizerului din ziua aceea. */
-function withinHours(env: Env, it: BlockItem, hours: Array<{ barber_id: string; weekday: number; start_min: number; end_min: number }>, now: Date) {
+type Hours = { weekly: Array<{ barber_id: string; weekday: number; start_min: number; end_min: number }>; special: Map<string, DayHours[]> };
+function withinHours(env: Env, it: BlockItem, hours: Hours, now: Date) {
   const day = localDay(env.TIMEZONE, new Date(it.s));
   const wd = weekdayOf(day);
   const start = fromNow(it.s, now);
-  return hours
-    .filter((h) => h.barber_id === it.barberId && h.weekday === wd)
-    .map((h) => ({ s: Math.max(start, localToUtc(env.TIMEZONE, day, h.start_min).getTime()), e: Math.min(it.e, localToUtc(env.TIMEZONE, day, h.end_min).getTime()) }))
+  const own = hours.special.get(it.barberId)?.find((d) => d.day === day);
+  const list = own ? own.hours.map((h) => ({ a: h.start, b: h.end })) : hours.weekly.filter((h) => h.barber_id === it.barberId && h.weekday === wd).map((h) => ({ a: h.start_min, b: h.end_min }));
+  return list
+    .map((h) => ({ s: Math.max(start, localToUtc(env.TIMEZONE, day, h.a).getTime()), e: Math.min(it.e, localToUtc(env.TIMEZONE, day, h.b).getTime()) }))
     .filter((x) => x.e - x.s >= 5 * 60_000)
     .sort((a, b) => a.s - b.s);
 }
