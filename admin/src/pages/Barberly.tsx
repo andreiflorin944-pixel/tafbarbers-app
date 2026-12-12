@@ -271,8 +271,8 @@ export function BarberlyPushCard() {
     });
   const runNow = (retry = false) =>
     run(async () => {
-      const r = await api<{ sent: number; moved: number; cancelled: number; errors: number }>('POST', '/admin/barberly/push/run', { retry });
-      setRan(`Trimise ${r.sent}, mutate ${r.moved}, anulate ${r.cancelled}${r.errors ? `, cu eroare ${r.errors}` : ''}.`);
+      const r = await api<{ sent: number; moved: number; cancelled: number; blocked?: number; errors: number }>('POST', '/admin/barberly/push/run', { retry });
+      setRan(`Trimise ${r.sent}, mutate ${r.moved}, anulate ${r.cancelled}${r.blocked ? `, timp blocat ${r.blocked}` : ''}${r.errors ? `, cu eroare ${r.errors}` : ''}.`);
       data.reload();
     });
 
@@ -282,7 +282,9 @@ export function BarberlyPushCard() {
       <p className="muted small">
         Programările făcute în aplicația TAF, pe site sau în panou apar și în calendarul Barberly, la același frizer și oră, ca nimeni să nu poată lua ora
         acolo. Mutarea și anularea de la noi se fac și acolo (la 5 minute). În Barberly „clientul” e numărul salonului, ca Barberly să nu-i trimită clientului
-        SMS-uri; numele clientului e în notiță. O programare din Barberly pusă de mână în panou s-ar trimite înapoi: pe acelea copiază-le din e-mail (mai sus).
+        SMS-uri; numele clientului e în notiță. Se trimit și programările puse peste pauză sau în afara programului, și timpul blocat la noi
+        (pauze, „Ocupat”, liber, concedii, pe 3 săptămâni înainte): ce e deja ocupat sau închis în Barberly se sare (acolo oricum nu se poate programa
+        nimeni), restul se pune pe bucăți. O programare din Barberly pusă de mână în panou s-ar trimite înapoi: pe acelea copiază-le din e-mail (mai sus).
       </p>
       {error ? <div className="err">{error}</div> : null}
       {!v ? (

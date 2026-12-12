@@ -17,6 +17,9 @@ const LOC = '11111111-1111-1111-1111-111111111111';
 const calls = [];
 let n = 0;
 let tooLate = false;
+// Ore ocupate în Barberly (pauză, alt client): { tm, date, from, to } în minute locale. POST peste ele → „already taken”.
+const busy = [];
+const accepted = [];
 const server = http.createServer((q, s) => {
   let raw = '';
   q.on('data', (d) => (raw += d));
@@ -36,7 +39,15 @@ const server = http.createServer((q, s) => {
     if ((q.method === 'POST' && q.url === '/v1/bookings') || (q.method === 'PUT' && q.url.startsWith('/v1/bookings/'))) {
       if (!body.customer?.customerId) return send(400, { title: 'Bad Request', detail: 'This salon requires customers to be registered. Provide the customer id of a registered customer.' });
     }
-    if (q.method === 'POST' && q.url === '/v1/bookings') return send(201, { id: `bb-${++n}`, status: 'Confirmed' });
+    if (q.method === 'POST' && q.url === '/v1/bookings') {
+      const t = body.timeSlot;
+      if (busy.some((b) => b.tm === body.teamMemberId && b.date === t.date && b.from < t.startMinutesOfDay + t.durationMinutes && b.to > t.startMinutesOfDay))
+        return send(400, { title: 'Bad Request', detail: 'Appointment time is already taken.' });
+      const id = `bb-${++n}`;
+      accepted.push({ id, ...body });
+      return send(201, { id, status: 'Confirmed' });
+    }
+    if (tooLate && /\/cancel$/.test(q.url)) return send(400, { title: 'Bad Request', detail: 'This booking can no longer be cancelled. The salon requires at least 12 ore notice.' });
     if (tooLate && q.method === 'PUT') return send(400, { title: 'Bad Request', detail: 'This booking can no longer be changed. The salon requires at least 12 ore notice.' });
     if (q.method === 'PUT' && q.url.startsWith('/v1/bookings/')) return send(200, { id: q.url.split('/')[3], status: 'Confirmed' });
     if (q.method === 'POST' && /\/v1\/bookings\/[^/]+\/cancel$/.test(q.url)) return send(204);
@@ -170,6 +181,52 @@ try {
   r = await req('GET', '/admin/barberly/push', null, at);
   ok(r.body.log.some((e) => e.bookingId === bk.id && e.state === 'cancelled'), 'panel log shows it');
   ok(!JSON.stringify(r.body).includes(KEY), 'key never returned to the panel');
+
+  // Programare peste pauza din Barberly (primele 15 minute): se pune doar restul, ca bucată separată.
+  const day2 = new Date(Date.now() + 6 * 864e5);
+  while ([0, 6].includes(day2.getUTCDay())) day2.setUTCDate(day2.getUTCDate() + 1);
+  const d2 = day2.toISOString().slice(0, 10);
+  const lm = (iso) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).split(':'); return +h * 60 + +m; };
+  const s2 = `${d2}T10:15:00Z`;
+  busy.push({ tm: 'tm-florin', date: d2, from: lm(s2) - 15, to: lm(s2) + 15 });
+  r = await req('POST', '/admin/bookings', { phone: '0722000777', name: 'Ion Pauza', serviceId: 'svc-haircut-beard-classic', barberId: 'barber-florin', start: s2, force: true, notify: false }, at);
+  ok(r.status === 201, 'booking over Barberly break created at us');
+  const pz = r.body;
+  const len = Math.round((Date.parse(pz.end) - Date.parse(pz.start)) / 60000);
+  accepted.length = 0;
+  r = await req('POST', '/admin/barberly/push/run', {}, at);
+  const piece = accepted.find((a) => a.note.includes('Ion Pauza'));
+  ok(r.body.errors === 0 && piece && piece.timeSlot.startMinutesOfDay === lm(s2) + 15 && piece.timeSlot.durationMinutes === len - 15, `only the free part sent ${JSON.stringify(piece?.timeSlot)} (${JSON.stringify(r.body)})`);
+  r = await req('GET', '/admin/barberly/push', null, at);
+  ok(r.body.log.some((e) => e.bookingId === pz.id && e.state === 'synced' && /15 min/.test(e.detail)), 'panel says 15 min were already busy in Barberly');
+
+  // Toată ora ocupată în Barberly (ex. în afara programului de acolo): nu e eroare, e acoperită.
+  const s3 = `${d2}T15:00:00Z`;
+  busy.push({ tm: 'tm-florin', date: d2, from: lm(s3) - 60, to: lm(s3) + 120 });
+  r = await req('POST', '/admin/bookings', { phone: '0722000666', name: 'Ion Seara', serviceId: 'svc-haircut-beard-classic', barberId: 'barber-florin', start: s3, force: true, notify: false }, at);
+  const sr = r.body;
+  r = await req('POST', '/admin/barberly/push/run', {}, at);
+  r = await req('GET', '/admin/barberly/push', null, at);
+  ok(r.body.log.some((e) => e.bookingId === sr.id && e.state === 'synced' && /Nu e nevoie/.test(e.detail)), 'fully busy in Barberly → covered, not an error');
+
+  // Timp blocat la noi („Ocupat”) → ocupat și în Barberly; șters la noi → eliberat acolo.
+  r = await req('POST', '/admin/blocks', { barberId: 'barber-andrei', kind: 'other', label: 'Ocupat', day: d2, start: '16:00', end: '16:30' }, at);
+  ok(r.status === 201, 'block created');
+  const blkId = r.body.block.id;
+  accepted.length = 0;
+  for (let i = 0; i < 6 && !accepted.some((a) => a.note.includes('Blocat') && a.timeSlot.date === d2 && a.timeSlot.startMinutesOfDay === 960); i++) await req('POST', '/admin/barberly/push/run', {}, at);
+  const bp = accepted.find((a) => a.note.includes('Blocat') && a.timeSlot.date === d2 && a.timeSlot.startMinutesOfDay === 960);
+  ok(bp && bp.teamMemberId === 'tm-andrei' && bp.timeSlot.durationMinutes === 30, `block sent to Barberly ${JSON.stringify(bp?.timeSlot)}`);
+  r = await req('GET', '/admin/barberly/push', null, at);
+  ok(r.body.log.some((e) => e.clientName === 'Timp blocat' && e.state === 'synced'), 'panel log shows the block');
+  await req('DELETE', `/admin/blocks/${blkId}`, null, at);
+  calls.length = 0;
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  ok(calls.some((c) => c.url === `/v1/bookings/${bp?.id}/cancel`), 'deleted block freed in Barberly');
+  // E-mailul Barberly pentru bucata pusă de noi (nu începe la ora programării) nu se copiază înapoi.
+  const pieceHm = `${String(Math.floor((lm(s2) + 15) / 60)).padStart(2, '0')}:${String((lm(s2) + 15) % 60).padStart(2, '0')}`;
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: Aplicatia TAF', text: `Numire nouă: Aplicatia TAF\nCLIENT\nAplicatia TAF\n+40747857517\nCÂND\n${d2} ${pieceHm}\nSERVICII\nBarbă\nCU\nFlorin` }, at);
+  ok(r.status === 200 && r.body.result === 'ignored', `piece e-mail ignored (${r.body?.result}: ${r.body?.detail})`);
 
   r = await req('PUT', '/admin/barberly/push', { key: null }, at);
   ok(r.body.hasKey === false && r.body.enabled === false, 'key removed, push off');
