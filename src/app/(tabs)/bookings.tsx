@@ -81,6 +81,10 @@ export default function Bookings() {
     ]);
   };
   const cancelMs = (business?.cancelHours ?? 0) * 3_600_000;
+  // „Mută programarea”: doar cele confirmate, până cu X ore înainte (Setări → Reguli de programare, implicit 2).
+  const moveMs = (business?.moveHours ?? 2) * 3_600_000;
+  const canMove = (b: Booking) => b.status === 'confirmed' && new Date(b.start).getTime() - Date.now() >= moveMs;
+  const moveIt = (b: Booking) => router.push({ pathname: '/book/move', params: { id: b.id } });
   const STATUS: Record<string, string> = { requested: t('bookings.pending'), cancelled: t('status.cancelled'), completed: t('status.completed'), no_show: t('status.noShow') };
   const pending = (b: Booking) => b.status === 'requested';
   // Serviciu în plus: la programările care încă n-au început și nu sunt plătite online.
@@ -186,12 +190,26 @@ export default function Bookings() {
             <Button title={t('bookings.withdraw')} variant="ghost" onPress={() => confirmCancel(b)} />
           </View>
         ) : canCancel && start.getTime() <= Date.now() ? null : canCancel && start.getTime() - Date.now() < cancelMs ? (
-          <Text style={[styles.muted, { fontSize: 12, marginTop: space.xs }]}>
-            {t('bookings.phoneOnly', { h: business?.cancelHours ?? 0 })}
-          </Text>
+          <>
+            <Text style={[styles.muted, { fontSize: 12, marginTop: space.xs }]}>
+              {canMove(b) ? t('bookings.moveOnly', { h: business?.cancelHours ?? 0 }) : t('bookings.phoneOnly', { h: business?.cancelHours ?? 0 })}
+            </Text>
+            {canMove(b) ? (
+              <View style={{ marginTop: space.sm }}>
+                <Button title={t('move.button')} variant="ghost" onPress={() => moveIt(b)} />
+              </View>
+            ) : null}
+          </>
         ) : canCancel ? (
-          <View style={{ marginTop: space.sm }}>
-            <Button title={t('bookings.cancel')} variant="danger" onPress={() => confirmCancel(b)} />
+          <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
+            {canMove(b) ? (
+              <View style={{ flex: 1 }}>
+                <Button title={t('move.button')} variant="ghost" onPress={() => moveIt(b)} />
+              </View>
+            ) : null}
+            <View style={{ flex: 1 }}>
+              <Button title={t('bookings.cancel')} variant="danger" onPress={() => confirmCancel(b)} />
+            </View>
           </View>
         ) : null}
       </Card>

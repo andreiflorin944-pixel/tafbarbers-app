@@ -48,10 +48,10 @@ export function httpApi(baseUrl: string): BookingApi {
     getBarbers: () => call('GET', '/barbers'),
     getLocations: () => call('GET', '/locations'),
     getPromos: (lang) => call('GET', `/promos?lang=${encodeURIComponent(lang)}`),
-    getAvailability: ({ serviceId, barberId, locationId, day, token, extraServiceIds }) =>
+    getAvailability: ({ serviceId, barberId, locationId, day, token, extraServiceIds, exclude }) =>
       call(
         'GET',
-        `/availability?serviceId=${encodeURIComponent(serviceId)}&barberId=${encodeURIComponent(barberId ?? '')}&locationId=${encodeURIComponent(locationId ?? '')}&day=${day}${extraServiceIds?.length ? `&extra=${extraServiceIds.map(encodeURIComponent).join(',')}` : ''}`,
+        `/availability?serviceId=${encodeURIComponent(serviceId)}&barberId=${encodeURIComponent(barberId ?? '')}&locationId=${encodeURIComponent(locationId ?? '')}&day=${day}${extraServiceIds?.length ? `&extra=${extraServiceIds.map(encodeURIComponent).join(',')}` : ''}${exclude ? `&exclude=${encodeURIComponent(exclude)}` : ''}`,
         { token: token ?? undefined },
       ),
 
@@ -116,6 +116,7 @@ export function httpApi(baseUrl: string): BookingApi {
     listBookings: (token) => call('GET', '/me/bookings', { token }),
     createBooking: (token, input) => call('POST', '/bookings', { token, body: input }),
     cancelBooking: (token, id) => call('POST', `/bookings/${encodeURIComponent(id)}/cancel`, { token }),
+    moveBooking: (token, id, start) => call('POST', `/bookings/${encodeURIComponent(id)}/move`, { token, body: { start } }),
     addBookingExtra: (token, id, serviceId) => call('POST', `/bookings/${encodeURIComponent(id)}/extras`, { token, body: { serviceId } }),
     removeBookingExtra: (token, id, extraId) => call('DELETE', `/bookings/${encodeURIComponent(id)}/extras/${encodeURIComponent(extraId)}`, { token }),
     reportLate: (token, id, minutes, note) => call('POST', `/bookings/${encodeURIComponent(id)}/late`, { token, body: { minutes, note } }),

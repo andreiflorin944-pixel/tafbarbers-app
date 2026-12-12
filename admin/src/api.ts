@@ -686,6 +686,8 @@ export type Business = {
   googleReviews?: number | string | null;
   slotStepMin: number;
   cancelHours: number;
+  /** Mutarea din aplicație de către client: până cu atâtea ore înainte. */
+  moveHours?: number;
   minLeadMin?: number;
   maxDaysAhead?: number;
   cancellationPolicy?: string;

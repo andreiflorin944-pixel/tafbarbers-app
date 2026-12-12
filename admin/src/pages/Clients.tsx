@@ -6,6 +6,7 @@ import { date, lei, STATUS, time } from '../util';
 import { ClientBonuses } from './Referrals';
 import { ClientSubscriptions } from './Subscriptions';
 import { ClientDebts, ClientFreeServices, ClientGiftCards } from './ClientWallet';
+import { DuplicatesNotice, MergeWithOther } from './Duplicates';
 
 async function download(ext: 'csv' | 'xlsx') {
   const res = await fetch(`/v1/admin/clients.${ext}`, { headers: { Authorization: `Bearer ${getToken()}` } });
@@ -134,6 +135,7 @@ export function ClientsPage({ me }: { me: Me }) {
           ) : null}
         </div>
       </div>
+      {me.owner ? <DuplicatesNotice key={reload} /> : null}
       {me.permissions.contacts ? <ClientList reload={reload} onOpen={setOpen} /> : <SearchOnly onOpen={setOpen} reload={reload} />}
       {open ? (
         <ClientModal
@@ -145,6 +147,7 @@ export function ClientsPage({ me }: { me: Me }) {
             if (sub) location.hash = '#/clients';
           }}
           onChange={refresh}
+          onOpen={setOpen}
         />
       ) : null}
       {importing ? <ImportModal onClose={() => setImporting(false)} onDone={refresh} /> : null}
@@ -697,8 +700,26 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
   );
 }
 
-function ClientModal({ id, canDelete, canConsents, onClose, onChange }: { id: string; canDelete: boolean; canConsents: boolean; onClose: () => void; onChange: () => void }) {
+function ClientModal({
+  id,
+  canDelete,
+  canConsents,
+  onClose,
+  onChange,
+  onOpen,
+}: {
+  id: string;
+  canDelete: boolean;
+  canConsents: boolean;
+  onClose: () => void;
+  onChange: () => void;
+  onOpen: (id: string) => void;
+}) {
   const c = useLoad(() => api<Client>('GET', `/admin/clients/${id}`), [id]);
+  // „Îmbină cu alt client” (din fișă sau din avertismentul de la ștergere).
+  const [merge, setMerge] = useState(false);
+  // Ștergerea unui client cu programări viitoare: întâi avertismentul (mai bine îmbinat decât șters).
+  const [askDelete, setAskDelete] = useState(false);
   const [name, setName] = useState('');
   const [notes, setNotes] = useState('');
   const { busy, error, run } = useAction();
@@ -710,6 +731,13 @@ function ClientModal({ id, canDelete, canConsents, onClose, onChange }: { id: st
       setNotes(c.data.notes);
     }
   }, [c.data]);
+  const future = (c.data?.bookings ?? []).filter((b) => (b.status === 'confirmed' || b.status === 'requested') && Date.parse(b.start) > Date.now()).length;
+  const del = () =>
+    run(async () => {
+      await api('DELETE', `/admin/clients/${id}`);
+      onChange();
+      onClose();
+    });
 
   return (
     <Modal title={c.data ? c.data.name || c.data.phone || 'Client' : 'Client'} onClose={onClose}>
@@ -857,22 +885,58 @@ function ClientModal({ id, canDelete, canConsents, onClose, onChange }: { id: st
             </div>
           ) : null}
           {canDelete ? (
-            <div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button className="ghost sm" disabled={busy} onClick={() => setMerge(true)} title="Aceeași persoană are două fișe: le unești într-una singură">
+                Îmbină cu alt client
+              </button>
               <button
                 className="danger sm"
                 disabled={busy}
-                onClick={() =>
-                  confirm('Ștergi datele clientului (GDPR)? Numele, telefonul și e-mailul dispar definitiv, programările viitoare se anulează, istoricul rămâne anonim.') &&
-                  run(async () => {
-                    await api('DELETE', `/admin/clients/${id}`);
-                    onChange();
-                    onClose();
-                  })
-                }
+                onClick={() => {
+                  if (future > 0) {
+                    setAskDelete(true);
+                    return;
+                  }
+                  if (confirm('Ștergi datele clientului (GDPR)? Numele, telefonul și e-mailul dispar definitiv, istoricul rămâne anonim.')) del();
+                }}
               >
                 Șterge datele clientului (GDPR)
               </button>
             </div>
+          ) : null}
+          {askDelete ? (
+            <div className="card" style={{ borderColor: 'var(--danger)', padding: '10px 14px' }}>
+              <b>
+                Clientul are {future} {future === 1 ? 'programare viitoare' : 'programări viitoare'}.
+              </b>
+              <div className="muted small">
+                Dacă ștergi fișa, programările viitoare se anulează. Dacă e a doua fișă a aceluiași client, mai bine o îmbini cu cealaltă: programările, plățile și abonamentele
+                trec pe ea.
+              </div>
+              <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <button className="sm" disabled={busy} onClick={() => (setAskDelete(false), setMerge(true))}>
+                  Îmbină cu alt client
+                </button>
+                <button className="danger sm" disabled={busy} onClick={del}>
+                  Șterge oricum
+                </button>
+                <button className="ghost sm" onClick={() => setAskDelete(false)}>
+                  Renunță
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {merge ? (
+            <MergeWithOther
+              clientId={id}
+              onClose={() => setMerge(false)}
+              onDone={(kept) => {
+                setMerge(false);
+                onChange();
+                if (kept !== id) onOpen(kept);
+                else c.reload();
+              }}
+            />
           ) : null}
           <h2 style={{ marginTop: 8 }}>Istoric ({c.data.bookings?.length ?? 0})</h2>
           <div style={{ maxHeight: 280, overflowY: 'auto' }}>

@@ -551,6 +551,9 @@ function BusinessForm() {
         <Field label="Anulare din aplicație cu cel puțin (ore înainte)">
           <input type="number" min={0} value={v.cancelHours} onChange={(e) => set({ cancelHours: Number(e.target.value) })} />
         </Field>
+        <Field label="Mutare din aplicație cu cel puțin (ore înainte)">
+          <input type="number" min={0} value={v.moveHours ?? 2} onChange={(e) => set({ moveHours: Number(e.target.value) })} />
+        </Field>
         <Field label="Programare cu cel puțin (minute înainte)">
           <input type="number" min={0} step={15} value={v.minLeadMin ?? 0} onChange={(e) => set({ minLeadMin: Number(e.target.value) })} />
         </Field>

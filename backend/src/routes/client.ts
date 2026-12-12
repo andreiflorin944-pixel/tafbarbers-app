@@ -5,7 +5,7 @@ import { checkCode, issueCode, useCode } from '../otp';
 import { createGiftCard, getAutomations, giftCard, sendNearby, type GiftCardRow } from '../growth';
 import { activeSeason, seasonTexts } from '../seasonCampaign';
 import { myRaffle } from '../raffle';
-import { BOOKING_SELECT, cancelBooking, createBooking, reportLate } from '../bookings';
+import { BOOKING_SELECT, cancelBooking, createBooking, moveByClient, reportLate } from '../bookings';
 import { booking, client, emailTaken, getBusiness, type BookingRow, type ClientRow } from '../db';
 import { clientCredit, createCheckout, publicBase } from '../payments';
 import { HttpError, type AppEnv } from '../env';
@@ -555,6 +555,13 @@ clientRoutes.delete('/me/waitlist/:id', async (c) => {
 
 clientRoutes.post('/bookings/:id/cancel', async (c) => {
   const b = await cancelBooking(c.env, c.req.param('id'), 'client', c.get('client').clientId);
+  return c.json((await localizeBookings(c.env, c.req.query('lang'), [b]))[0]);
+});
+
+// „Mută programarea”: clientul alege altă zi sau oră (același frizer, același serviciu), până cu X ore înainte (Setări).
+clientRoutes.post('/bookings/:id/move', async (c) => {
+  const body = await c.req.json<{ start?: unknown }>().catch(() => ({}) as { start?: unknown });
+  const b = await moveByClient(c.env, c.req.param('id'), c.get('client').clientId, body.start);
   return c.json((await localizeBookings(c.env, c.req.query('lang'), [b]))[0]);
 });
 

@@ -28,6 +28,8 @@ export interface BookingApi {
     extraServiceIds?: string[];
     /** Cu contul clientului (membrii TAF Club văd și orele pentru membri) sau al echipei (le vede pe toate). */
     token?: string | null;
+    /** La „Mută programarea”: programarea mutată (ora ei de acum contează ca liberă). */
+    exclude?: string | null;
   }): Promise<Slot[]>;
   /** Prima oră liberă la orice frizer (cardul de pe prima pagină); fără serviciu, serverul îl alege. */
   getNextFree(input: { serviceId?: string | null; token?: string | null }): Promise<NextFree | null>;
@@ -100,6 +102,8 @@ export interface BookingApi {
   ): Promise<Booking>;
   cancelBooking(token: string, id: string): Promise<Booking>;
   /** Adaugă un serviciu la o programare viitoare (dacă frizerul are timp după) sau îl scoate. */
+  /** „Mută programarea”: altă zi sau oră, la același frizer și pentru același serviciu. */
+  moveBooking(token: string, id: string, start: string): Promise<Booking>;
   addBookingExtra(token: string, id: string, serviceId: string): Promise<Booking>;
   removeBookingExtra(token: string, id: string, extraId: string): Promise<Booking>;
   /** Mesaj către frizer despre programare, cu „întârzii `minutes` min” opțional (5, 10, 15, 20 sau 30). */
