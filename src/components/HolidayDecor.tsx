@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 // Decorul de Crăciun pornit din panou (Aspect aplicație → Decor de Crăciun): căciula de pe logo și ninsoarea de pe Acasă.
@@ -21,21 +21,17 @@ export function SantaHat({ style }: { style?: object }) {
 
 type Flake = { x: number; size: number; duration: number; phase: number; drift: number; opacity: number };
 
-function FallingFlake({ f, height }: { f: Flake; height: number }) {
-  const v = useMemo(() => new Animated.Value(0), []);
-  useEffect(() => {
-    const anim = Animated.loop(Animated.timing(v, { toValue: 1, duration: f.duration, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web' }));
-    anim.start();
-    return () => anim.stop();
-  }, [v, f.duration]);
-  // Fiecare fulg pornește din alt punct al căderii, ca să nu apară toți odată sus.
-  const p = Animated.modulo(Animated.add(v, f.phase), 1);
-  const translateY = p.interpolate({ inputRange: [0, 1], outputRange: [-12, height + 12] });
-  const translateX = p.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, f.drift, 0] });
-  return (
-    <Animated.View
-      style={{
-        position: 'absolute',
+// Fulgii sunt desenați o singură dată: ecranul Acasă se redesenează des (date noi, ora liberă, tombola),
+// iar înainte fiecare redesenare refăcea animația celor 24 de fulgi și aplicația sacada.
+const FallingFlake = memo(function FallingFlake({ f, height }: { f: Flake; height: number }) {
+  const style = useMemo(() => {
+    const v = new Animated.Value(0);
+    // Fiecare fulg pornește din alt punct al căderii, ca să nu apară toți odată sus.
+    const p = Animated.modulo(Animated.add(v, f.phase), 1);
+    return {
+      v,
+      css: {
+        position: 'absolute' as const,
         left: f.x,
         top: 0,
         width: f.size,
@@ -43,14 +39,23 @@ function FallingFlake({ f, height }: { f: Flake; height: number }) {
         borderRadius: f.size / 2,
         backgroundColor: '#FFFFFF',
         opacity: f.opacity,
-        transform: [{ translateY }, { translateX }],
-      }}
-    />
-  );
-}
+        transform: [
+          { translateY: p.interpolate({ inputRange: [0, 1], outputRange: [-12, height + 12] }) },
+          { translateX: p.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, f.drift, 0] }) },
+        ],
+      },
+    };
+  }, [f, height]);
+  useEffect(() => {
+    const anim = Animated.loop(Animated.timing(style.v, { toValue: 1, duration: f.duration, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web' }));
+    anim.start();
+    return () => anim.stop();
+  }, [style, f.duration]);
+  return <Animated.View style={style.css} />;
+});
 
 /** Fulgi mici care cad încet peste ecran. Nu se poate apăsa pe ei; dacă telefonul are „Reducere mișcare”, nu apar. */
-export function Snowfall({ count = 24 }: { count?: number }) {
+export const Snowfall = memo(function Snowfall({ count = 14 }: { count?: number }) {
   const { width, height } = useWindowDimensions();
   const [reduce, setReduce] = useState(false);
   useEffect(() => {
@@ -72,13 +77,18 @@ export function Snowfall({ count = 24 }: { count?: number }) {
   );
   if (reduce) return null;
   return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
       {flakes.map((f, i) => (
         <FallingFlake key={i} f={f} height={height} />
       ))}
     </View>
   );
-}
+});
 
 const st = StyleSheet.create({
   hat: { position: 'absolute', width: 32, height: 26, transform: [{ rotate: '-16deg' }], zIndex: 2 },

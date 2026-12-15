@@ -13,6 +13,7 @@ import { PayDueBanner } from '@/components/PayDue';
 import { SeasonPopup } from '@/components/SeasonPopup';
 import { SantaHat, Snowfall } from '@/components/HolidayDecor';
 import { RafflePopup } from '@/components/RafflePopup';
+import { RetryImage } from '@/components/RetryImage';
 import { LoyalPitch } from '@/components/CustomSubPitch';
 import { useCart } from '@/state/Cart';
 import { Button, styles as ui } from '@/components/ui';
@@ -431,7 +432,7 @@ function PromoPager({ promos, products, onPress }: { promos: Promo[]; products: 
           return (
             <Pressable key={p.id} onPress={() => onPress(p)} style={({ pressed }) => [s.card, s.pick, { width }, pressed && { opacity: 0.85 }]} accessibilityRole="button">
               {image ? (
-                <Image source={{ uri: image }} style={s.pickImg} resizeMode="cover" accessibilityLabel={product?.name ?? p.title} />
+                <RetryImage uri={image} style={s.pickImg} resizeMode="cover" accessibilityLabel={product?.name ?? p.title} />
               ) : (
                 <View style={[s.pickImg, s.photoEmpty, { borderWidth: 0 }]}>
                   {/* Fără poză: iconița ca o insignă, cu linie aurie într-un cerc închis cu inel auriu. */}
