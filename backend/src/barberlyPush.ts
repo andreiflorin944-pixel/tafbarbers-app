@@ -121,6 +121,7 @@ type Row = {
   barberly_id: string | null;
   tries: number | null;
   old_start: string | null;
+  extras: string | null;
 };
 
 const fmt = (t: string) => {
@@ -244,12 +245,12 @@ async function mark(env: Env, bookingId: string, v: { barberlyId?: string | null
     .run();
 }
 
-function slotBody(s: PushSettings, tm: string, svc: string, startMs: number, endMs: number, note: string) {
+function slotBody(s: PushSettings, tm: string, svc: string | string[], startMs: number, endMs: number, note: string) {
   const { day, hm } = roLocal(new Date(startMs).toISOString());
   return {
     locationId: s.locationId,
     teamMemberId: tm,
-    serviceIds: [svc],
+    serviceIds: Array.isArray(svc) ? svc : [svc],
     timeSlot: { date: day, startMinutesOfDay: +hm.slice(0, 2) * 60 + +hm.slice(3, 5), durationMinutes: Math.max(5, Math.round((endMs - startMs) / 60_000)) },
     customer: s.customerId
       ? { customerId: s.customerId, firstName: s.customerName.split(' ')[0] || 'Aplicatia', phoneNumber: s.phone }
@@ -271,10 +272,21 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
   if (!s.enabled || !s.keySealed || !s.locationId || !s.phone) return null;
   const apiKey = await unseal(env, s.keySealed);
   const res = { sent: 0, moved: 0, cancelled: 0, blocked: 0, errors: 0 };
+  // O singură dată: programările cu mai multe servicii trimise înainte doar cu primul se retrimit (PUT pe același id) cu toate.
+  if (!(await getSetting<boolean>(env, 'barberly_push_all_services', false))) {
+    await env.DB.prepare(
+      `UPDATE barberly_outbox SET ends_at = NULL WHERE state = 'synced' AND barberly_id IS NOT NULL AND barberly_id != ''
+         AND booking_id IN (SELECT booking_id FROM booking_extras) AND starts_at > ?`,
+    )
+      .bind(iso(now))
+      .run();
+    await setSetting(env, 'barberly_push_all_services', true);
+  }
   const horizon = iso(new Date(now.getTime() + 90 * 864e5));
 
   const rows = await env.DB.prepare(
-    `SELECT b.id, b.starts_at, b.ends_at, b.barber_id, b.service_id, ${WALKIN_NAME_SQL} AS client_name, o.barberly_id, o.tries, o.starts_at AS old_start
+    `SELECT b.id, b.starts_at, b.ends_at, b.barber_id, b.service_id, ${WALKIN_NAME_SQL} AS client_name, o.barberly_id, o.tries, o.starts_at AS old_start,
+       (SELECT group_concat(x.service_id) FROM booking_extras x WHERE x.booking_id = b.id) AS extras
      FROM bookings b JOIN clients c ON c.id = b.client_id LEFT JOIN barberly_outbox o ON o.booking_id = b.id
      WHERE b.status IN ${HOLDS_SLOT} AND b.barberly_ref IS NULL AND b.ends_at > ?4 AND b.starts_at < ?2
        AND (o.booking_id IS NULL
@@ -288,7 +300,10 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
 
   for (const r of rows.results) {
     const tm = s.barbers[r.barber_id];
-    const svc = s.services[r.service_id] ?? Object.values(s.services)[0];
+    // Toate serviciile programării (ex. Tuns + Tuns copii), nu doar primul; cele nelegate de Barberly se sar.
+    const mapped = [r.service_id, ...(r.extras ?? '').split(',').filter(Boolean)].map((id) => s.services[id]).filter(Boolean);
+    const svcs = mapped.length ? mapped : Object.values(s.services).slice(0, 1);
+    const svc = svcs[0];
     if (!tm || !svc) {
       await mark(env, r.id, { state: 'error', row: r, fail: true, detail: !tm ? 'Frizerul nu e legat de unul din Barberly (panou, mai jos).' : 'Niciun serviciu legat de Barberly.' });
       res.errors++;
@@ -297,7 +312,7 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
     const startMs = fromNow(Date.parse(r.starts_at), now);
     const endMs = Date.parse(r.ends_at);
     const note = `Din aplicatia TAF: ${(r.client_name || 'client').slice(0, 60)}`;
-    const mk = (a: number, b: number) => slotBody(s, tm, svc, a, b, note);
+    const mk = (a: number, b: number) => slotBody(s, tm, svcs, a, b, note);
     const old = idList(r.barberly_id);
     let cancelledOld = false;
     try {
@@ -310,6 +325,12 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
           continue;
         } catch (e) {
           const m = errMsg(e);
+          // Aceeași oră de început, s-au schimbat doar serviciile sau durata, dar e prea aproape de oră: ora rămâne ocupată acolo.
+          if (TOO_LATE.test(m) && r.old_start === r.starts_at) {
+            await mark(env, r.id, { state: 'synced', row: r, detail: 'Serviciile sau durata s-au schimbat la noi, dar Barberly nu mai lasă schimbări atât de aproape de oră. Schimbă-le de mână în Barberly dacă e nevoie.' });
+            res.moved++;
+            continue;
+          }
           if (!TOO_LATE.test(m) && !isBusyError(m)) throw e;
         }
       }

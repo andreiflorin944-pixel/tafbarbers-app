@@ -238,6 +238,25 @@ try {
   r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: Aplicatia TAF', text: `Numire nouă: Aplicatia TAF\nCLIENT\nAplicatia TAF\n+40747857517\nCÂND\n${d2} ${pieceHm}\nSERVICII\nBarbă\nCU\nFlorin` }, at);
   ok(r.status === 200 && r.body.result === 'ignored', `piece e-mail ignored (${r.body?.result}: ${r.body?.detail})`);
 
+  // Mai multe servicii (ex. Tuns copii + Barbă): toate ajung în Barberly, nu doar primul.
+  r = await req('GET', '/admin/barberly/push', null, at);
+  await req('PUT', '/admin/barberly/push', { services: { ...r.body.serviceMap, 'svc-kids': 'bs-other', 'svc-beard': 'bs-beard' } }, at);
+  const s4 = `${d2}T08:00:00Z`;
+  r = await req('POST', '/admin/bookings', { phone: '0722000555', name: 'Tata Copil', serviceId: 'svc-kids', extraServiceIds: ['svc-beard'], barberId: 'barber-florin', start: s4, force: true, notify: false }, at);
+  ok(r.status === 201, `booking with two services created ${r.status} ${JSON.stringify(r.body?.extras)}`);
+  const two = r.body;
+  accepted.length = 0;
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  const tp = accepted.find((a) => a.note.includes('Tata Copil'));
+  ok(tp && JSON.stringify(tp.serviceIds) === JSON.stringify(['bs-other', 'bs-beard']) && tp.timeSlot.durationMinutes === Math.round((Date.parse(two.end) - Date.parse(two.start)) / 60000), `all services sent ${JSON.stringify(tp?.serviceIds)} ${tp?.timeSlot.durationMinutes}`);
+  // Serviciu scos la noi → retrimisă în Barberly (pe același id) doar cu ce a rămas.
+  calls.length = 0;
+  r = await req('DELETE', `/admin/bookings/${two.id}/extras/${two.extras[0].id}`, null, at);
+  ok(r.status === 200, `extra removed ${r.status}`);
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  const tput = calls.find((c) => c.method === 'PUT' && c.url === `/v1/bookings/${tp?.id}`);
+  ok(tput && JSON.stringify(tput.body.serviceIds) === JSON.stringify(['bs-other']), `services updated in Barberly ${JSON.stringify(tput?.body.serviceIds)}`);
+
   r = await req('PUT', '/admin/barberly/push', { key: null }, at);
   ok(r.body.hasKey === false && r.body.enabled === false, 'key removed, push off');
 } finally {
