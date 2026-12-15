@@ -23,6 +23,7 @@ export async function runCampaign(env: Env, id: string) {
       title: string;
       body: string;
       status: string;
+      audience: string | null;
     }>();
     if (!cmp || cmp.status !== 'sending') return;
     // Fiecare client primește campania în limba aplicației lui (traducerea făcută la salvare; altfel româna).
@@ -39,7 +40,7 @@ export async function runCampaign(env: Env, id: string) {
     let left = 0;
     if (cmp.channel === 'push') {
       const t = await env.DB.prepare(
-        `SELECT p.token, c.lang FROM push_tokens p JOIN clients c ON c.id = p.client_id WHERE c.marketing_push = 1 AND c.deleted_at IS NULL AND ${notYet.replace('%s', 'p.token')} LIMIT ${BATCH * 3}`,
+        `SELECT p.token, c.lang FROM push_tokens p JOIN clients c ON c.id = p.client_id WHERE ${cmp.audience === 'all' ? '1 = 1' : 'c.marketing_push = 1'} AND c.deleted_at IS NULL AND ${notYet.replace('%s', 'p.token')} LIMIT ${BATCH * 3}`,
       )
         .bind(id)
         .all<{ token: string; lang: string }>();

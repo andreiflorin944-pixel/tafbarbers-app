@@ -728,6 +728,7 @@ export type Campaign = {
   translations?: Translations;
   id: string;
   channel: 'push' | 'email' | 'sms';
+  audience?: 'marketing' | 'all';
   title: string;
   body: string;
   status: string;

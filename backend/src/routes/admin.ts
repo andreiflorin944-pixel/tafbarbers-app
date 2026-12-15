@@ -2776,29 +2776,40 @@ adminRoutes.get('/campaigns', ownerOnly, async (c) => {
 /** Numărul de clienți care ar primi campania (au acceptat canalul și au contact). */
 adminRoutes.get('/campaigns/audience', ownerOnly, async (c) => {
   const db = c.env.DB;
-  const [push, email, sms] = await Promise.all([
-    db.prepare('SELECT count(DISTINCT p.client_id) AS n FROM push_tokens p JOIN clients c ON c.id = p.client_id WHERE c.marketing_push = 1').first<{ n: number }>(),
+  const [push, email, sms, pushAll] = await Promise.all([
+    db.prepare('SELECT count(DISTINCT p.client_id) AS n FROM push_tokens p JOIN clients c ON c.id = p.client_id WHERE c.marketing_push = 1 AND c.deleted_at IS NULL').first<{ n: number }>(),
     db.prepare(`SELECT count(*) AS n FROM clients WHERE marketing_email = 1 AND email IS NOT NULL AND email != ''`).first<{ n: number }>(),
     db.prepare('SELECT count(*) AS n FROM clients WHERE marketing_sms = 1').first<{ n: number }>(),
+    // Toți clienții cu aplicația (pentru anunțurile informative, ex. programul de sărbători).
+    db.prepare('SELECT count(DISTINCT p.client_id) AS n FROM push_tokens p JOIN clients c ON c.id = p.client_id WHERE c.deleted_at IS NULL').first<{ n: number }>(),
   ]);
-  return c.json({ push: push?.n ?? 0, email: email?.n ?? 0, sms: sms?.n ?? 0 });
+  return c.json({ push: push?.n ?? 0, email: email?.n ?? 0, sms: sms?.n ?? 0, pushAll: pushAll?.n ?? 0 });
 });
 
 adminRoutes.post('/campaigns', ownerOnly, async (c) => {
-  const b = await c.req.json<{ channel?: string; title?: string; body?: string; scheduledAt?: string | null; sendNow?: boolean; translations?: ManualTr }>();
+  const b = await c.req.json<{ channel?: string; title?: string; body?: string; scheduledAt?: string | null; sendNow?: boolean; translations?: ManualTr; audience?: string }>();
   if (!['push', 'email', 'sms'].includes(b.channel ?? '')) throw new HttpError(400, 'invalid_channel');
+  // „Toți” doar pentru notificări în aplicație (anunț informativ); e-mailul și SMS-ul rămân doar pentru cei care au acceptat.
+  const audience = b.audience === 'all' && b.channel === 'push' ? 'all' : 'marketing';
   if (!b.title?.trim() || !b.body?.trim()) throw new HttpError(400, 'title_and_body_required');
   // SMS: cel mult 320 de caractere (2 mesaje), ca în panou.
   if (b.channel === 'sms' && b.body.trim().length > 320) throw new HttpError(400, 'sms_too_long');
   const id = newId('cmp');
   const status = b.sendNow ? 'sending' : b.scheduledAt ? 'scheduled' : 'draft';
-  await c.env.DB.prepare('INSERT INTO campaigns (id, channel, title, body, status, scheduled_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(id, b.channel, b.title.trim().slice(0, 120), b.body.trim().slice(0, 5000), status, b.scheduledAt ?? null)
+  await c.env.DB.prepare('INSERT INTO campaigns (id, channel, title, body, status, scheduled_at, audience) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, b.channel, b.title.trim().slice(0, 120), b.body.trim().slice(0, 5000), status, b.scheduledAt ?? null, audience)
     .run();
   // Fiecare client primește campania în limba aplicației lui: se traduce înainte de trimitere.
   await saveTranslations(c.env, { title: { ro: b.title.trim().slice(0, 120) }, body: { ro: b.body.trim().slice(0, 5000) } }, b.translations);
   if (b.sendNow) c.executionCtx.waitUntil(runCampaign(c.env, id));
   return c.json({ id, status }, 201);
+});
+
+/** Șterge o campanie care nu a plecat încă (ciornă sau programată). */
+adminRoutes.delete('/campaigns/:id', ownerOnly, async (c) => {
+  const r = await c.env.DB.prepare(`DELETE FROM campaigns WHERE id = ? AND status IN ('draft','scheduled')`).bind(c.req.param('id')!).run();
+  if (!r.meta.changes) throw new HttpError(409, 'already_sent');
+  return c.json({ ok: true });
 });
 
 adminRoutes.post('/campaigns/:id/send', ownerOnly, async (c) => {
