@@ -619,3 +619,54 @@ body.cal-dragging, body.cal-dragging * { cursor: grabbing !important; user-selec
 .dsched-day.off .dsched-tag, .dsched-day.leave .dsched-tag { color: #c98a1f; }
 .dsched-mark { position: absolute; top: 6px; right: 8px; font-size: 10px; font-weight: 700; color: var(--accent-text); }
 @media (max-width: 700px) { .dsched-day { min-height: 64px; padding: 4px; } .dsched-iv { font-size: 9px; padding: 0 3px; } .dsched-mark { display: none; } }
+
+/* Campanii (ca în Barberly): formular în stânga, telefon + rezumat în dreapta. */
+.cmp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+@media (max-width: 980px) { .cmp-layout { grid-template-columns: 1fr; } }
+.cmp-side { display: grid; gap: 16px; position: sticky; top: 12px; }
+.cmp-card { display: grid; gap: 12px; padding: 20px; border-radius: 18px; }
+.cmp-card h3 { margin: 0; font-size: 17px; }
+.cmp-radio { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; padding: 4px 0; }
+.cmp-radio input { width: 20px; height: 20px; accent-color: var(--text); }
+.cmp-check-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.cmp-conds { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card-alt); }
+.cmp-conds label:not(.cmp-check-row) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.cmp-conds input[inputmode] { width: 80px; }
+.cmp-count { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border-radius: 12px; background: var(--card-alt); }
+.cmp-n { font-weight: 700; font-size: 17px; white-space: nowrap; }
+.cmp-title { font-weight: 600; }
+.cmp-body { min-height: 110px; font-size: 15px; line-height: 1.45; }
+.cmp-seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--card-alt); border: 1px solid var(--border); width: fit-content; }
+.cmp-seg button { background: transparent; border: 0; color: var(--muted); padding: 8px 16px; border-radius: 9px; }
+.cmp-seg button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+button.cmp-go, .cmp-go { background: #3a7d44; border-color: #3a7d44; color: #fff; }
+button.wide { width: 100%; padding: 12px; font-size: 15px; }
+.cmp-ok { color: var(--success); }
+.cmp-sum { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.cmp-sum span { color: var(--muted); }
+.cmp-sum b { text-align: right; }
+.cmp-phone-wrap { padding: 16px 16px 0; overflow: hidden; }
+.cmp-phone { position: relative; height: 300px; margin: 0 8px; padding: 34px 14px 0; border-radius: 40px 40px 0 0; border: 8px solid #1c1c1e; border-bottom: 0;
+  background: linear-gradient(160deg, #f0a35b 0%, #b5508f 35%, #5a3aa0 70%, #2a3d8f 100%); color: #fff; text-align: center; }
+.cmp-island { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: 90px; height: 24px; border-radius: 14px; background: #000; }
+.cmp-date { font-size: 15px; font-weight: 600; opacity: 0.92; }
+.cmp-clock { font-size: 64px; font-weight: 700; line-height: 1.05; letter-spacing: -1px; margin-bottom: 14px; }
+.cmp-notif { display: flex; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 18px; background: rgba(245, 245, 250, 0.78); color: #111; backdrop-filter: blur(8px); }
+.cmp-notif img { width: 36px; height: 36px; border-radius: 9px; flex: none; }
+.cmp-notif-top { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; }
+.cmp-notif-top span { color: #666; font-size: 12px; }
+.cmp-notif-title { font-weight: 700; font-size: 13.5px; }
+.cmp-notif-body { font-size: 13.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.cmp-tpl { display: flex; gap: 8px; align-items: flex-start; }
+.cmp-tpl-main { flex: 1; text-align: left; background: var(--card-alt); color: var(--text); border-color: var(--border); font-weight: 400; }
+.cmp-chip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--card-alt); }
+.cmp-pick { text-align: left; font-weight: 400; }
+.cmp-confirm { max-width: 520px; padding: 28px; }
+.cmp-confirm h2 { margin: 0 0 10px; }
+.cmp-confirm p { font-size: 15px; line-height: 1.45; }
+.cmp-confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+.cmp-confirm-actions button { padding: 12px; font-size: 15px; }
+.cmp-done { text-align: center; padding: 40px 20px; display: grid; gap: 10px; justify-items: center; }
+.cmp-done h2 { margin: 0; }
+.cmp-check { width: 64px; height: 64px; border-radius: 50%; background: rgba(58, 125, 68, 0.15); color: #3a7d44; display: grid; place-items: center; font-size: 28px; }
+.cmp-conds select { width: auto; min-width: 160px; }
