@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { mediaUrl } from '@/api/staff';
+import { RetryImage } from '@/components/RetryImage';
 import { Button } from '@/components/ui';
 import type { Promo } from '@/data/types';
 import { useT } from '@/i18n';
@@ -17,12 +18,17 @@ const SEEN_KEY = 'taf.seasonSeen';
 export function SeasonPopup({ promo, onOpen }: { promo: Promo | undefined; onOpen: (p: Promo) => void }) {
   const { t } = useT();
   const [show, setShow] = useState(false);
+  // Poza n-a mers nici a doua oară: pop-up-ul rămâne, doar fără poză.
+  const [broken, setBroken] = useState(false);
   const id = promo?.popup ? promo.id : null;
 
   useEffect(() => {
     if (!id) return;
     let on = true;
     // Puțin după ce s-a încărcat prima pagină, ca să nu acopere intro-ul.
+    // Poza se cere de acum, ca pop-up-ul să apară direct cu ea (nu întâi gol).
+    const image = mediaUrl(promo?.imageUrl);
+    if (image) Image.prefetch(image).catch(() => undefined);
     const timer = setTimeout(() => {
       storage.get(SEEN_KEY).then((seen) => on && seen !== id && setShow(true));
     }, 1200);
@@ -42,7 +48,7 @@ export function SeasonPopup({ promo, onOpen }: { promo: Promo | undefined; onOpe
     <Modal transparent animationType="fade" visible onRequestClose={close}>
       <View style={s.backdrop}>
         <View style={s.card}>
-          {image ? <Image source={{ uri: image }} style={s.image} resizeMode="cover" accessibilityLabel={promo.title} /> : null}
+          {image && !broken ? <RetryImage uri={image} style={s.image} resizeMode="cover" accessibilityLabel={promo.title} onError={() => setBroken(true)} /> : null}
           <Pressable onPress={close} style={s.close} accessibilityRole="button" accessibilityLabel={t('common.close')} hitSlop={10}>
             <Ionicons name="close" size={22} color="#fff" />
           </Pressable>

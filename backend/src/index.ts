@@ -318,6 +318,9 @@ app.notFound(async (c) => {
   if (c.req.method === 'GET' || c.req.method === 'HEAD') {
     const res = await c.env.ASSETS.fetch(c.req.raw);
     // Fișierul nu există: panoul ar răspunde cu index.html (pagina panoului). Pe site arătăm 404.
+    // 304 = „poza din memoria telefonului e tot cea bună” (telefonul și browserul întreabă asta la a doua deschidere).
+    // Înainte îl tratam ca „nu există” și poza (ex. bannerul de Crăciun) nu se mai încărca.
+    if (res.status === 304) return res;
     if (res.ok && !(res.headers.get('content-type') ?? '').includes('text/html')) return res;
   }
   return c.html(notFoundPage(await siteData(c.env)), 404, { 'cache-control': 'public, max-age=300' });
