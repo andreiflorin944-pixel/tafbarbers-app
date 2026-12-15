@@ -12,14 +12,16 @@ const STATUS: Record<string, string> = { draft: 'Ciornă', scheduled: 'Programat
 
 export function CampaignsPage(_: { me: Me }) {
   const list = useLoad(() => api<Campaign[]>('GET', '/admin/campaigns'));
-  const audience = useLoad(() => api<Record<'push' | 'email' | 'sms', number>>('GET', '/admin/campaigns/audience'));
+  const audience = useLoad(() => api<Record<'push' | 'email' | 'sms' | 'pushAll', number>>('GET', '/admin/campaigns/audience'));
   const [channel, setChannel] = useState<'push' | 'email' | 'sms'>('push');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [when, setWhen] = useState('');
+  const [toAll, setToAll] = useState(false);
+  const everyone = channel === 'push' && toAll;
   const [tr, setTr] = useState<Translations>(emptyTr());
   const { busy, error, run } = useAction();
-  const n = audience.data?.[channel] ?? 0;
+  const n = (everyone ? audience.data?.pushAll : audience.data?.[channel]) ?? 0;
 
   const submit = (sendNow: boolean) =>
     run(async () => {
@@ -30,6 +32,7 @@ export function CampaignsPage(_: { me: Me }) {
         body,
         sendNow,
         scheduledAt: !sendNow && when ? new Date(when).toISOString() : null,
+        audience: everyone ? 'all' : 'marketing',
         // Goale = se traduc singure; completate = traducerea ta.
         translations: tr,
       });
@@ -37,7 +40,15 @@ export function CampaignsPage(_: { me: Me }) {
       setBody('');
       setTr(emptyTr());
       setWhen('');
+      setToAll(false);
       setTimeout(list.reload, 1200);
+      list.reload();
+    });
+
+  const remove = (c: Campaign) =>
+    run(async () => {
+      if (!confirm(`Ștergi campania „${c.title}”? Nu se mai trimite.`)) return;
+      await api('DELETE', `/admin/campaigns/${c.id}`);
       list.reload();
     });
 
@@ -62,8 +73,15 @@ export function CampaignsPage(_: { me: Me }) {
           ))}
         </div>
         <p className="muted small" style={{ margin: 0 }}>
-          {CHANNELS[channel].hint} Primesc doar clienții care au acceptat ofertele pe acest canal în aplicație.
+          {CHANNELS[channel].hint}{' '}
+          {everyone ? 'Primesc toți clienții care au aplicația cu notificările pornite.' : 'Primesc doar clienții care au acceptat ofertele pe acest canal în aplicație.'}
         </p>
+        {channel === 'push' ? (
+          <label className="small">
+            <input type="checkbox" checked={toAll} onChange={(e) => setToAll(e.target.checked)} /> Anunț informativ: trimite la toți cei cu aplicația ({audience.data?.pushAll ?? '…'})
+            <div className="muted small">Doar pentru informații (program de sărbători, salon închis, urări). Pentru reduceri și oferte lasă nebifat.</div>
+          </label>
+        ) : null}
         <Field label={channel === 'email' ? 'Subiect' : channel === 'sms' ? 'Nume intern (nu se trimite)' : 'Titlu notificare'}>
           <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} />
         </Field>
@@ -119,10 +137,18 @@ export function CampaignsPage(_: { me: Me }) {
                     {c.title}
                     <div className="muted small">{c.body.slice(0, 90)}</div>
                   </td>
-                  <td>{CHANNELS[c.channel].label}</td>
+                  <td>
+                    {CHANNELS[c.channel].label}
+                    {c.audience === 'all' ? <div className="muted small">Anunț pentru toți</div> : null}
+                  </td>
                   <td>
                     {STATUS[c.status] ?? c.status}
                     {c.status === 'scheduled' && c.scheduled_at ? <div className="muted small">{date(c.scheduled_at)}, {time(c.scheduled_at)}</div> : null}
+                    {c.status === 'scheduled' || c.status === 'draft' ? (
+                      <button className="ghost sm" disabled={busy} onClick={() => remove(c)}>
+                        Șterge
+                      </button>
+                    ) : null}
                     {c.status === 'sending' ? <div className="muted small">Se trimite pe rând, câte 100 la 5 minute.</div> : null}
                     {c.status === 'failed' ? (
                       <div>
