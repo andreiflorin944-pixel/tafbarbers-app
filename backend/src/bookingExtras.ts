@@ -65,8 +65,13 @@ export async function extraQuotes(env: Env, barberId: string, ids: string[]): Pr
   return out;
 }
 
+/** Serviciile s-au schimbat: programarea trimisă în Barberly se retrimite (cu toate serviciile) la următoarea rulare. */
+const resyncBarberly = (env: Env, bookingId: string) =>
+  env.DB.prepare(`UPDATE barberly_outbox SET ends_at = NULL WHERE booking_id = ? AND state = 'synced'`).bind(bookingId).run();
+
 export async function insertExtras(env: Env, bookingId: string, extras: ExtraQuote[]) {
   if (!extras.length) return;
+  await resyncBarberly(env, bookingId);
   await env.DB.batch(
     extras.map((x) =>
       env.DB.prepare('INSERT INTO booking_extras (id, booking_id, service_id, duration_min, price_bani) VALUES (?, ?, ?, ?, ?)').bind(
@@ -171,6 +176,7 @@ export async function removeExtra(env: Env, id: string, extraId: string, who: Wh
     .run();
   if (!res.meta.changes) throw new HttpError(409, 'booking_changed');
   await env.DB.prepare('DELETE FROM booking_extras WHERE id = ? AND booking_id = ?').bind(extraId, id).run();
+  await resyncBarberly(env, id);
   const isAdmin = 'adminId' in who;
   await logBookingEvent(env, id, 'extra_removed', { service: x.name, price: x.price, by: isAdmin ? 'staff' : 'client' }, isAdmin ? who.adminId : null);
   return (await getBooking(env, id))!;
