@@ -35,6 +35,7 @@ import {
   getBusiness,
   promo,
   service,
+  getSetting,
   setSetting,
   tryLock,
   unlock,
@@ -47,6 +48,9 @@ import {
 } from '../db';
 import { HttpError, PERMS, isRole, parsePerms, type AppEnv, type Env, type Perm, type Role } from '../env';
 import { runCampaign } from '../campaigns';
+import { audiencePreview, cleanFilter } from '../campaignAudience';
+
+type CampaignTemplate = { name: string; title: string; body: string };
 import { addDays, iso, isBirthdayOn, isDay, localDay, localToUtc } from '../time';
 import { clientsCells, clientsCsv, deleteClient } from '../gdpr';
 import { clientStats, filterClients, SEGMENTS, SORTS, type Segment, type Sort } from '../clientList';
@@ -2787,22 +2791,58 @@ adminRoutes.get('/campaigns/audience', ownerOnly, async (c) => {
 });
 
 adminRoutes.post('/campaigns', ownerOnly, async (c) => {
-  const b = await c.req.json<{ channel?: string; title?: string; body?: string; scheduledAt?: string | null; sendNow?: boolean; translations?: ManualTr; audience?: string }>();
+  const b = await c.req.json<{ channel?: string; title?: string; body?: string; scheduledAt?: string | null; sendNow?: boolean; translations?: ManualTr; audience?: string; filter?: unknown }>();
   if (!['push', 'email', 'sms'].includes(b.channel ?? '')) throw new HttpError(400, 'invalid_channel');
   // „Toți” doar pentru notificări în aplicație (anunț informativ); e-mailul și SMS-ul rămân doar pentru cei care au acceptat.
   const audience = b.audience === 'all' && b.channel === 'push' ? 'all' : 'marketing';
+  const filter = cleanFilter(b.filter);
+  if (b.scheduledAt && !(Date.parse(b.scheduledAt) > Date.now() - 60_000)) throw new HttpError(400, 'schedule_in_past');
   if (!b.title?.trim() || !b.body?.trim()) throw new HttpError(400, 'title_and_body_required');
   // SMS: cel mult 320 de caractere (2 mesaje), ca în panou.
   if (b.channel === 'sms' && b.body.trim().length > 320) throw new HttpError(400, 'sms_too_long');
   const id = newId('cmp');
   const status = b.sendNow ? 'sending' : b.scheduledAt ? 'scheduled' : 'draft';
-  await c.env.DB.prepare('INSERT INTO campaigns (id, channel, title, body, status, scheduled_at, audience) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, b.channel, b.title.trim().slice(0, 120), b.body.trim().slice(0, 5000), status, b.scheduledAt ?? null, audience)
+  await c.env.DB.prepare('INSERT INTO campaigns (id, channel, title, body, status, scheduled_at, audience, filter) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, b.channel, b.title.trim().slice(0, 120), b.body.trim().slice(0, 5000), status, b.scheduledAt ?? null, audience, filter.kind === 'all' ? null : JSON.stringify(filter))
     .run();
   // Fiecare client primește campania în limba aplicației lui: se traduce înainte de trimitere.
   await saveTranslations(c.env, { title: { ro: b.title.trim().slice(0, 120) }, body: { ro: b.body.trim().slice(0, 5000) } }, b.translations);
   if (b.sendNow) c.executionCtx.waitUntil(runCampaign(c.env, id));
   return c.json({ id, status }, 201);
+});
+
+/** Câți clienți primesc campania și de ce sunt omiși ceilalți (se recalculează la fiecare schimbare din panou). */
+adminRoutes.post('/campaigns/preview', ownerOnly, async (c) => {
+  const b = await c.req.json<{ channel?: string; audience?: string; filter?: unknown }>();
+  const channel = b.channel === 'email' || b.channel === 'sms' ? b.channel : 'push';
+  return c.json(await audiencePreview(c.env, channel, !(channel === 'push' && b.audience === 'all'), cleanFilter(b.filter)));
+});
+
+/** Raportul de livrare: cine a primit campania și cine nu (cu motivul). */
+adminRoutes.get('/campaigns/:id/report', ownerOnly, async (c) => {
+  const id = c.req.param('id')!;
+  const cmp = await c.env.DB.prepare('SELECT * FROM campaigns WHERE id = ?').bind(id).first<{ id: string; channel: string; title: string; status: string; recipients: number; sent_at: string | null; scheduled_at: string | null; filter: string | null; audience: string }>();
+  if (!cmp) throw new HttpError(404, 'not_found');
+  const match = cmp.channel === 'push' ? 'c.id = (SELECT p.client_id FROM push_tokens p WHERE p.token = m.recipient)' : cmp.channel === 'email' ? 'c.email = m.recipient' : 'c.phone = m.recipient';
+  const r = await c.env.DB.prepare(
+    `SELECT m.recipient, m.status, m.error, m.created_at, (SELECT c.name FROM clients c WHERE ${match} LIMIT 1) AS name, (SELECT c.phone FROM clients c WHERE ${match} LIMIT 1) AS phone
+     FROM message_log m WHERE m.campaign_id = ? ORDER BY m.id DESC LIMIT 2000`,
+  )
+    .bind(id)
+    .all<{ recipient: string; status: string; error: string | null; created_at: string; name: string | null; phone: string | null }>();
+  return c.json({ campaign: cmp, rows: r.results });
+});
+
+/** Șabloane de text pentru campanii („Alegeți un șablon” / „Salvați ca șablon”). */
+adminRoutes.get('/campaign-templates', ownerOnly, async (c) => c.json((await getSetting<{ list: CampaignTemplate[] }>(c.env, 'campaign_templates', { list: [] })).list ?? []));
+adminRoutes.put('/campaign-templates', ownerOnly, async (c) => {
+  const b = await c.req.json<{ templates?: CampaignTemplate[] }>();
+  const list = (Array.isArray(b.templates) ? b.templates : [])
+    .filter((t) => t && typeof t.body === 'string' && t.body.trim())
+    .slice(0, 50)
+    .map((t) => ({ name: String(t.name ?? '').slice(0, 60) || String(t.title ?? '').slice(0, 60) || 'Șablon', title: String(t.title ?? '').slice(0, 120), body: String(t.body).slice(0, 2000) }));
+  await setSetting(c.env, 'campaign_templates', { list });
+  return c.json(list);
 });
 
 /** Șterge o campanie care nu a plecat încă (ciornă sau programată). */

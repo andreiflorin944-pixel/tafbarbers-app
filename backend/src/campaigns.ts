@@ -4,6 +4,7 @@ import { EMAIL_WORDS, langKey, publicBase, sendBrandEmail } from './emailLayout'
 import { sendPush, sendSms } from './notify';
 import { iso } from './time';
 import { LANGS, langOf, lookupAll } from './contentI18n';
+import { channelSql, cleanFilter, filterSql, personalize } from './campaignAudience';
 
 /** Câți destinatari se trimit dintr-o rulare; restul îi ia cron-ul la următoarele rulări (limita de cereri a unui Worker). */
 const BATCH = 100;
@@ -24,6 +25,7 @@ export async function runCampaign(env: Env, id: string) {
       body: string;
       status: string;
       audience: string | null;
+      filter: string | null;
     }>();
     if (!cmp || cmp.status !== 'sending') return;
     // Fiecare client primește campania în limba aplicației lui (traducerea făcută la salvare; altfel româna).
@@ -36,27 +38,44 @@ export async function runCampaign(env: Env, id: string) {
       const pick = (s: string) => m?.get(s) || alt?.get(s) || s;
       return { title: pick(cmp.title), body: pick(cmp.body) };
     };
-    const notYet = `NOT EXISTS (SELECT 1 FROM message_log m WHERE m.campaign_id = ?1 AND m.recipient = %s)`;
+    // Cui se trimite: filtrul ales în panou (toți / un client / condiții) + cine poate primi pe canal.
+    const { sql: fSql, args } = filterSql(cleanFilter(cmp.filter ? JSON.parse(cmp.filter) : null), iso(new Date()));
+    const who = `${fSql} AND ${channelSql(cmp.channel, cmp.audience !== 'all')}`;
+    const idArg = `?${args.length + 1}`;
+    const notYet = `NOT EXISTS (SELECT 1 FROM message_log m WHERE m.campaign_id = ${idArg} AND m.recipient = %s)`;
+    // „{nume}” în text: fiecare client își primește prenumele.
+    const named = /\{nume\}/i.test(cmp.title + cmp.body);
+    const forClient = (lang: string | null, name: string | null) => {
+      const m = text(lang);
+      return named ? { title: personalize(m.title, name), body: personalize(m.body, name) } : m;
+    };
     let left = 0;
     if (cmp.channel === 'push') {
       const t = await env.DB.prepare(
-        `SELECT p.token, c.lang FROM push_tokens p JOIN clients c ON c.id = p.client_id WHERE ${cmp.audience === 'all' ? '1 = 1' : 'c.marketing_push = 1'} AND c.deleted_at IS NULL AND ${notYet.replace('%s', 'p.token')} LIMIT ${BATCH * 3}`,
+        `SELECT p.token, c.lang, c.name FROM push_tokens p JOIN clients c ON c.id = p.client_id WHERE ${who} AND ${notYet.replace('%s', 'p.token')} LIMIT ${BATCH * 3}`,
       )
-        .bind(id)
-        .all<{ token: string; lang: string }>();
-      for (const l of LANGS) {
-        const tokens = t.results.filter((x) => langOf(x.lang) === l).map((x) => x.token);
-        if (tokens.length) await sendPush(env, { kind: 'campaign', campaignId: id }, tokens, text(l).title, text(l).body, { campaignId: id });
+        .bind(...args, id)
+        .all<{ token: string; lang: string; name: string | null }>();
+      if (named) {
+        for (const x of t.results) {
+          const m = forClient(x.lang, x.name);
+          await sendPush(env, { kind: 'campaign', campaignId: id }, [x.token], m.title, m.body, { campaignId: id });
+        }
+      } else {
+        for (const l of LANGS) {
+          const tokens = t.results.filter((x) => langOf(x.lang) === l).map((x) => x.token);
+          if (tokens.length) await sendPush(env, { kind: 'campaign', campaignId: id }, tokens, text(l).title, text(l).body, { campaignId: id });
+        }
       }
       left = t.results.length >= BATCH * 3 ? 1 : 0;
     } else if (cmp.channel === 'email') {
       const r = await env.DB.prepare(
-        `SELECT c.email, max(c.lang) AS lang FROM clients c WHERE c.marketing_email = 1 AND c.deleted_at IS NULL AND c.email IS NOT NULL AND c.email != '' AND ${notYet.replace('%s', 'c.email')} GROUP BY c.email LIMIT ${BATCH}`,
+        `SELECT c.email, max(c.lang) AS lang, max(c.name) AS name FROM clients c WHERE ${who} AND ${notYet.replace('%s', 'c.email')} GROUP BY c.email LIMIT ${BATCH}`,
       )
-        .bind(id)
-        .all<{ email: string; lang: string }>();
+        .bind(...args, id)
+        .all<{ email: string; lang: string; name: string | null }>();
       for (const x of r.results) {
-        const m = text(x.lang);
+        const m = forClient(x.lang, x.name);
         await sendBrandEmail(env, { kind: 'campaign', recipient: x.email, campaignId: id }, m.title, {
           lang: x.lang,
           title: m.title,
@@ -67,12 +86,10 @@ export async function runCampaign(env: Env, id: string) {
       }
       left = r.results.length >= BATCH ? 1 : 0;
     } else {
-      const r = await env.DB.prepare(
-        `SELECT c.phone, c.lang FROM clients c WHERE c.marketing_sms = 1 AND c.deleted_at IS NULL AND ${notYet.replace('%s', 'c.phone')} LIMIT ${BATCH}`,
-      )
-        .bind(id)
-        .all<{ phone: string; lang: string }>();
-      for (const x of r.results) await sendSms(env, { kind: 'campaign', recipient: x.phone, campaignId: id }, text(x.lang).body);
+      const r = await env.DB.prepare(`SELECT c.phone, c.lang, c.name FROM clients c WHERE ${who} AND ${notYet.replace('%s', 'c.phone')} LIMIT ${BATCH}`)
+        .bind(...args, id)
+        .all<{ phone: string; lang: string; name: string | null }>();
+      for (const x of r.results) await sendSms(env, { kind: 'campaign', recipient: x.phone, campaignId: id }, forClient(x.lang, x.name).body);
       left = r.results.length >= BATCH ? 1 : 0;
     }
     // Câți au primit-o până acum; „Trimisă” abia când nu mai e nimeni de trimis.
