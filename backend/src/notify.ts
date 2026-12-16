@@ -39,6 +39,7 @@ export function smsPlain(s: string) {
  */
 export async function sendSms(env: Env, l: Omit<Log, 'channel'>, raw: string): Promise<boolean> {
   const entry = { ...l, channel: 'sms' as const };
+  if (MARKETING_SMS_KINDS.has(l.kind) && env.BULKGATE_APP_ID && env.BULKGATE_APP_TOKEN) return sendBulkGate(env, entry, raw);
   const text = smsPlain(raw);
   if (!env.SMSADVERT_TOKEN) {
     console.log(`[sms:test] ${l.recipient}: ${text}`);
@@ -65,6 +66,64 @@ export async function sendSms(env: Env, l: Omit<Log, 'channel'>, raw: string): P
     return ok;
   } catch (e) {
     await log(env, entry, false, String(e));
+    return false;
+  }
+}
+
+/** SMS-uri de reclamă: pleacă prin BulkGate când e configurat (vezi env.ts). */
+export const MARKETING_SMS_KINDS = new Set(['campaign', 'birthday', 'winback', 'last_minute']);
+
+/** 0752 705 776 / +40752705776 → 40752705776 (pentru linkul wa.me). */
+export function waDigits(phone: string): string {
+  let d = (phone || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('0')) d = '40' + d.slice(1);
+  return d.length >= 10 ? d : '';
+}
+
+/**
+ * Textul de reclamă de pe numărul comun: începe cu numele salonului (altfel clientul nu știe
+ * cine scrie) și se termină cu linkul de WhatsApp al salonului, ca omul să poată răspunde.
+ */
+export function marketingSmsText(raw: string, name: string, phone: string): string {
+  const brand = (smsPlain(name || '').trim() || 'TAF Barbers').slice(0, 40);
+  let body = smsPlain(raw).trim();
+  if (!body.toLowerCase().startsWith(brand.toLowerCase())) body = `${brand}: ${body}`;
+  const wa = waDigits(phone);
+  const tail = wa && !body.includes('wa.me/') ? ` WhatsApp: wa.me/${wa}` : '';
+  if (body.length + tail.length > SMS_MAX) body = body.slice(0, SMS_MAX - tail.length - 3).trimEnd() + '...';
+  return body + tail;
+}
+
+async function sendBulkGate(env: Env, entry: Log, raw: string): Promise<boolean> {
+  const biz = await getBusiness(env);
+  const text = marketingSmsText(raw, biz.name, biz.phone);
+  try {
+    const res = await fetch('https://portal.bulkgate.com/api/1.0/simple/promotional', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        application_id: env.BULKGATE_APP_ID,
+        application_token: env.BULKGATE_APP_TOKEN,
+        number: entry.recipient,
+        text,
+        sender_id: 'gSystem',
+        country: 'RO',
+      }),
+    });
+    // Răspuns OK: {"data": {...}}; eroare: {"type", "code", "error", "detail"}.
+    const body = await res.text();
+    let json: { data?: unknown; error?: string; detail?: string } = {};
+    try {
+      json = JSON.parse(body);
+    } catch {
+      // răspuns ne-JSON: îl păstrăm în jurnal
+    }
+    const ok = res.ok && !!json.data && !json.error;
+    await log(env, entry, ok, ok ? 'bulkgate' : `BulkGate HTTP ${res.status}: ${(json.error ? `${json.error} ${json.detail ?? ''}` : body).slice(0, 300)}`);
+    return ok;
+  } catch (e) {
+    await log(env, entry, false, `BulkGate: ${String(e)}`);
     return false;
   }
 }

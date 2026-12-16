@@ -7,6 +7,13 @@ export type Env = {
   SMSADVERT_TOKEN?: string;
   /** phone = trimite de pe telefonul conectat în SMSAdvert; altfel de pe numărul scurt. */
   SMSADVERT_SENDER?: string;
+  /**
+   * BulkGate (bulkgate.com): SMS-urile de MARKETING (campanii, zi de naștere, „ne e dor de tine”,
+   * locuri libere) pleacă de pe numărul comun BulkGate, nu de pe telefonul salonului
+   * (operatorii blochează reclama trimisă de pe cartele personale). Fără ele: totul ca înainte.
+   */
+  BULKGATE_APP_ID?: string;
+  BULKGATE_APP_TOKEN?: string;
   /** Logare cu Apple: id-urile aplicației acceptate (implicit ro.tafbarbers.app și Expo Go). */
   APPLE_AUDIENCES?: string;
   /** Logare cu Google: id-urile de client OAuth (nu sunt secrete). Fără ele butonul Google nu apare. */
