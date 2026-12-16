@@ -115,6 +115,20 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 const isVisit = (b: { status: string; starts_at: string }, now: string) => (b.status === 'completed' || b.status === 'confirmed') && b.starts_at <= now;
 // Plata cerută în aplicație și încă neplătită („app”) nu e încasată: intră când vine plata (devine „online”).
 const collected = (b: BRow) => (b.payment === 'paid' && b.pay_method !== 'app' ? (b.paid_bani ?? 0) : 0);
+/**
+ * Încasare estimată a unei programări (pentru cine nu închide programările):
+ * - anulată, neprezentare sau cerere neconfirmată → 0;
+ * - din abonament → 0 (banii abonamentului se numără la vânzare);
+ * - închisă și plătită → ce s-a încasat, plus restul de plată rămas;
+ * - în rest (neînchisă, viitoare, așteaptă plata) → prețul programării (cu prețul frizerului și extra-urile).
+ */
+const expectedOf = (b: BRow) => {
+  if (b.status !== 'completed' && b.status !== 'confirmed') return 0;
+  if (b.payment === 'subscription') return 0;
+  const got = collected(b);
+  if (got > 0 || (b.status === 'completed' && b.payment === 'paid' && b.pay_method !== 'app')) return got + (b.debt_bani ?? 0);
+  return b.price_bani ?? 0;
+};
 
 function range(from: string, to: string) {
   return { start: iso(localToUtc(TZ, from, 0)), end: iso(localToUtc(TZ, addDays(to, 1), 0)) };
@@ -1091,11 +1105,14 @@ export async function buildDashboard(env: Env, scope: Scope) {
   const now = iso(nowD);
   const today = dayKey(nowD);
   const yearAgo = addDays(today, -364);
-  const [bk, subs, firsts] = await Promise.all([
-    loadBookings(env, scope, yearAgo, addDays(today, 1)),
+  const [bk, subs, firsts, ahead] = await Promise.all([
+    loadBookings(env, scope, yearAgo, today),
     loadSubscriptions(env, scope, yearAgo, today),
     firstVisits(env),
+    // Programările viitoare (de mâine, 60 de zile), pentru încasările estimate și „programări viitoare”.
+    loadBookings(env, scope, addDays(today, 1), addDays(today, 60)),
   ]);
+  const sumExpected = (list: BRow[], s: SRow[]) => list.reduce((n, b) => n + expectedOf(b), 0) + s.reduce((n, x) => n + x.price_bani, 0);
   const dayOf = (t: string) => dayKey(t);
   const firstDay = new Map([...firsts].map(([k, v]) => [k, dayKey(v)]));
   const visits = bk.filter((b) => isVisit(b, now));
@@ -1115,6 +1132,7 @@ export async function buildDashboard(env: Env, scope: Scope) {
       day: d,
       bookings: list.filter((b) => b.status !== 'cancelled').length,
       revenue: money(list.reduce((n, b) => n + collected(b), 0) + s.reduce((n, x) => n + x.price_bani, 0)),
+      expected: money(sumExpected(list, s)),
       newClients: new Set(v.filter(isNewVisit).map((b) => b.client_id)).size,
       returning: new Set(v.filter((b) => !isNewVisit(b)).map((b) => b.client_id)).size,
     });
@@ -1132,6 +1150,8 @@ export async function buildDashboard(env: Env, scope: Scope) {
       month: key,
       bookings: list.filter((b) => b.status !== 'cancelled').length,
       revenue: money(list.reduce((n, b) => n + collected(b), 0) + s.reduce((n, x) => n + x.price_bani, 0)),
+      // Luna curentă: și programările de până la sfârșitul lunii.
+      expected: money(sumExpected([...list, ...(i === 0 ? ahead.filter((b) => b.day.startsWith(key)) : [])], s)),
     });
   }
 
@@ -1149,6 +1169,7 @@ export async function buildDashboard(env: Env, scope: Scope) {
     return {
       bookings: list.filter((b) => b.status !== 'cancelled').length,
       revenue: money(list.reduce((n, b) => n + collected(b), 0) + s.reduce((n, x) => n + x.price_bani, 0)),
+      expected: money(sumExpected(list, s)),
       clients: new Set(v.map((b) => b.client_id)).size,
       newClients: new Set(v.filter(isNewVisit).map((b) => b.client_id)).size,
       cancelled: list.filter((b) => b.status === 'cancelled').length,
@@ -1214,7 +1235,7 @@ export async function buildDashboard(env: Env, scope: Scope) {
 
   // Clienți în pericol: au venit de cel puțin 2 ori, nu au programare viitoare
   // și nu au mai venit de peste dublul ritmului lor obișnuit (minim 35 de zile).
-  const upcomingClients = new Set(bk.filter((b) => b.status === 'confirmed' && b.starts_at > now).map((b) => b.client_id));
+  const upcomingClients = new Set([...bk, ...ahead].filter((b) => b.status === 'confirmed' && b.starts_at > now).map((b) => b.client_id));
   const atRisk = perms.clients
     ? [...group(visits, (b) => b.client_id).entries()]
         .filter(([cid, list]) => list.length >= 2 && !upcomingClients.has(cid))
@@ -1239,10 +1260,27 @@ export async function buildDashboard(env: Env, scope: Scope) {
       }))
     : [];
 
+  // Următoarele 14 zile (de azi): programări și încasări estimate după prețul programărilor.
+  const future = [...bk.filter((b) => b.day === today), ...ahead];
+  const forecast = [];
+  for (let i = 0; i < 14; i++) {
+    const d = addDays(today, i);
+    const list = future.filter((b) => b.day === d);
+    forecast.push({ day: d, bookings: list.filter((b) => b.status === 'confirmed' || b.status === 'completed').length, expected: money(sumExpected(list, [])) });
+  }
+  const upcomingList = [...bk, ...ahead].filter((b) => b.status === 'confirmed' && b.starts_at > now);
+  const next7 = upcomingList.filter((b) => b.day <= addDays(today, 6));
+  // Programări trecute rămase neînchise (ultimele 30 de zile): cât ar mai fi de încasat.
+  const openPast = bk.filter((b) => b.status === 'confirmed' && b.starts_at <= now && b.day >= addDays(today, -29));
+
   return {
     today,
     canSeeMoney: perms.stats,
-    upcoming: bk.filter((b) => b.status === 'confirmed' && b.starts_at > now).length,
+    upcoming: upcomingList.length,
+    upcomingExpected: money(upcomingList.reduce((n, b) => n + expectedOf(b), 0)),
+    next7: { bookings: next7.length, expected: money(next7.reduce((n, b) => n + expectedOf(b), 0)) },
+    openPast: { count: openPast.length, amount: money(openPast.reduce((n, b) => n + expectedOf(b), 0)) },
+    forecast,
     daily,
     monthly,
     week: { current: week(addDays(today, -6), today), previous: week(addDays(today, -13), addDays(today, -7)) },

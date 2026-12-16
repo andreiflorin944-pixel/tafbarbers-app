@@ -388,6 +388,10 @@ tr.click:hover td { background: var(--card-alt); }
 .bars-labels span { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: visible; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--gold); vertical-align: -1px; }
 .dot.alt { background: #7fb6e6; }
+/* Încasări estimate (după prețul programărilor), încă neîncasate: galben hașurat. */
+.bar-fill.est, .dot.est { background: repeating-linear-gradient(45deg, rgba(245, 197, 66, 0.6) 0 3px, rgba(245, 197, 66, 0.22) 3px 6px); }
+.bar-fill.est { border-radius: 3px 3px 0 0; }
+.bar-fill.est + .bar-fill { border-radius: 0; }
 .pill.tag-new { background: #13283a; color: #7fb6e6; }
 .pill.tag-top { background: #2c2913; color: var(--gold); }
 .pill.tag-risk { background: #3a1a19; color: var(--danger); }

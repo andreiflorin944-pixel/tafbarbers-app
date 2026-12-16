@@ -404,13 +404,18 @@ export type StaffOrder = {
 };
 
 // Tabloul de bord și rapoartele (dreptul „reports”; sumele apar doar cu „stats”).
-type WeekStats = { bookings: number; revenue: number | null; clients: number; newClients: number; cancelled: number; noShow: number };
+type WeekStats = { bookings: number; revenue: number | null; expected?: number | null; clients: number; newClients: number; cancelled: number; noShow: number };
 export type StaffDashboard = {
   today: string;
   canSeeMoney: boolean;
   upcoming: number;
-  daily: Array<{ day: string; bookings: number; revenue: number | null; newClients: number; returning: number }>;
-  monthly: Array<{ month: string; bookings: number; revenue: number | null }>;
+  /** Încasări estimate după prețul programărilor (lipsesc pe serverele vechi). */
+  upcomingExpected?: number | null;
+  next7?: { bookings: number; expected: number | null };
+  openPast?: { count: number; amount: number | null };
+  forecast?: Array<{ day: string; bookings: number; expected: number | null }>;
+  daily: Array<{ day: string; bookings: number; revenue: number | null; expected?: number | null; newClients: number; returning: number }>;
+  monthly: Array<{ month: string; bookings: number; revenue: number | null; expected?: number | null }>;
   week: { current: WeekStats; previous: WeekStats };
   last30: { clients: number; newClients: number; returning: number };
   retention: { base: number; returned: number; rate: number };
