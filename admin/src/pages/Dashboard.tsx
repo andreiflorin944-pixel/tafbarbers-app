@@ -4,13 +4,17 @@ import { Loading, useLoad } from '../ui';
 import { lei, longDate, time } from '../util';
 import { AutoMessagesCard } from './AutoMessages';
 
-type Week = { bookings: number; revenue: number | null; clients: number; newClients: number; cancelled: number; noShow: number };
+type Week = { bookings: number; revenue: number | null; expected: number | null; clients: number; newClients: number; cancelled: number; noShow: number };
 export type Dashboard = {
   today: string;
   canSeeMoney: boolean;
   upcoming: number;
-  daily: Array<{ day: string; bookings: number; revenue: number | null; newClients: number; returning: number }>;
-  monthly: Array<{ month: string; bookings: number; revenue: number | null }>;
+  upcomingExpected: number | null;
+  next7: { bookings: number; expected: number | null };
+  openPast: { count: number; amount: number | null };
+  forecast: Array<{ day: string; bookings: number; expected: number | null }>;
+  daily: Array<{ day: string; bookings: number; revenue: number | null; expected: number | null; newClients: number; returning: number }>;
+  monthly: Array<{ month: string; bookings: number; revenue: number | null; expected: number | null }>;
   week: { current: Week; previous: Week };
   last30: { clients: number; newClients: number; returning: number };
   retention: { base: number; returned: number; rate: number };
@@ -31,6 +35,9 @@ export function DashboardPage({ me }: { me: Me }) {
   const x = d.data;
   const m = x.canSeeMoney ? metric : 'bookings';
   const { current: cur, previous: prev } = x.week;
+  // Încasat (galben) + încă neîncasat după prețul programărilor (hașurat); împreună = estimat.
+  const money = (real: number | null, expected: number | null) => ({ value: real ?? 0, value2: Math.max(0, (expected ?? 0) - (real ?? 0)) });
+  const LEG: [string, string] = ['încasat', 'neîncasat încă (după prețul programărilor)'];
 
   return (
     <>
@@ -48,13 +55,28 @@ export function DashboardPage({ me }: { me: Me }) {
       <div className="grid stats">
         <Kpi l="programări" v={cur.bookings} p={prev.bookings} />
         {cur.revenue !== null ? <Kpi l="încasări" v={cur.revenue} p={prev.revenue ?? 0} money /> : null}
+        {cur.expected !== null ? <Kpi l="încasări estimate (după programări)" v={cur.expected} p={prev.expected ?? 0} money /> : null}
         <Kpi l="clienți serviți" v={cur.clients} p={prev.clients} />
         <Kpi l="clienți noi" v={cur.newClients} p={prev.newClients} />
         <Kpi l="anulări și neprezentări" v={cur.cancelled + cur.noShow} p={prev.cancelled + prev.noShow} inverse />
         <div className="card stat">
           <div className="v">{x.upcoming}</div>
-          <div className="l">programări viitoare</div>
+          <div className="l">programări viitoare{x.upcomingExpected !== null ? ` · ${lei(x.upcomingExpected)} estimat` : ''}</div>
         </div>
+        {x.next7.expected !== null ? (
+          <div className="card stat">
+            <div className="v">{lei(x.next7.expected)}</div>
+            <div className="l">estimat în următoarele 7 zile ({x.next7.bookings} programări)</div>
+          </div>
+        ) : null}
+        {x.openPast.amount !== null && x.openPast.count ? (
+          <div className="card stat">
+            <div className="v">{lei(x.openPast.amount)}</div>
+            <div className="l">
+              în {x.openPast.count} programări trecute rămase neînchise (30 de zile) · <a href="#/reports">închide-le</a>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="card" style={{ marginBottom: 18 }}>
@@ -71,13 +93,36 @@ export function DashboardPage({ me }: { me: Me }) {
             </div>
           ) : null}
         </div>
-        <Bars data={x.daily.map((r) => ({ label: shortDay(r.day), value: (m === 'revenue' ? r.revenue : r.bookings) ?? 0 }))} money={m === 'revenue'} every={5} />
+        {m === 'revenue' ? (
+          <Bars data={x.daily.map((r) => ({ label: shortDay(r.day), ...money(r.revenue, r.expected) }))} money every={5} legend={LEG} est />
+        ) : (
+          <Bars data={x.daily.map((r) => ({ label: shortDay(r.day), value: r.bookings }))} every={5} />
+        )}
+      </div>
+
+      <div className="card" style={{ marginBottom: 18 }}>
+        <h2>Următoarele 14 zile{m === 'revenue' ? ': încasări estimate' : ': programări'}</h2>
+        <p className="muted small" style={{ marginTop: -6 }}>
+          {m === 'revenue'
+            ? 'După prețul programărilor făcute deja (prețul frizerului + extra-urile), fără anulări. Crește pe măsură ce vin programări noi.'
+            : 'Programările făcute deja, pe zile.'}
+        </p>
+        <Bars
+          data={x.forecast.map((r) => (m === 'revenue' ? { label: shortDay(r.day), value: 0, value2: r.expected ?? 0 } : { label: shortDay(r.day), value: r.bookings }))}
+          money={m === 'revenue'}
+          every={3}
+          est
+        />
       </div>
 
       <div className="grid two" style={{ marginBottom: 18 }}>
         <div className="card">
           <h2>Ultimele 12 luni</h2>
-          <Bars data={x.monthly.map((r) => ({ label: monthName(r.month), value: (m === 'revenue' ? r.revenue : r.bookings) ?? 0 }))} money={m === 'revenue'} every={1} />
+          {m === 'revenue' ? (
+            <Bars data={x.monthly.map((r) => ({ label: monthName(r.month), ...money(r.revenue, r.expected) }))} money every={1} legend={LEG} est />
+          ) : (
+            <Bars data={x.monthly.map((r) => ({ label: monthName(r.month), value: r.bookings }))} every={1} />
+          )}
         </div>
         <div className="card">
           <h2>Clienți noi și clienți care revin</h2>
@@ -220,12 +265,16 @@ export function Bars({
   money,
   every,
   legend,
+  est,
 }: {
   data: Array<{ label: string; value: number; value2?: number }>;
   money?: boolean;
   every: number;
   legend?: [string, string];
+  /** `value2` = partea estimată (hașurată), nu a doua serie albastră. */
+  est?: boolean;
 }) {
+  const alt = est ? 'est' : 'alt';
   const max = Math.max(1, ...data.map((d) => d.value + (d.value2 ?? 0)));
   const fmt = (n: number) => (money ? lei(n) : String(n));
   return (
@@ -233,8 +282,8 @@ export function Bars({
       <div className="bars">
         <div className="bars-max muted small">{fmt(max)}</div>
         {data.map((d, i) => (
-          <div key={i} className="bar" title={`${d.label}: ${legend ? `${d.value2 ?? 0} ${legend[1]}, ${d.value} ${legend[0]}` : fmt(d.value)}`}>
-            {d.value2 ? <div className="bar-fill alt" style={{ height: `${(d.value2 / max) * 100}%` }} /> : null}
+          <div key={i} className="bar" title={`${d.label}: ${legend ? `${fmt(d.value2 ?? 0)} ${legend[1]}, ${fmt(d.value)} ${legend[0]}` : fmt(d.value + (d.value2 ?? 0))}`}>
+            {d.value2 ? <div className={`bar-fill ${alt}`} style={{ height: `${(d.value2 / max) * 100}%` }} /> : null}
             <div className="bar-fill" style={{ height: `${(d.value / max) * 100}%` }} />
           </div>
         ))}
@@ -250,7 +299,7 @@ export function Bars({
             <i className="dot" /> {legend[0]}
           </span>
           <span>
-            <i className="dot alt" /> {legend[1]}
+            <i className={`dot ${alt}`} /> {legend[1]}
           </span>
         </div>
       ) : null}

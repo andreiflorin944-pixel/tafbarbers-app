@@ -43,17 +43,41 @@ export default function StaffStats() {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
         <Kpi l={t('stats.bookings')} v={cur.bookings} p={prev.bookings} />
         {cur.revenue !== null ? <Kpi l={t('stats.revenue')} v={cur.revenue} p={prev.revenue ?? 0} money /> : null}
+        {cur.expected != null ? <Kpi l={t('stats.expected')} v={cur.expected} p={prev.expected ?? 0} money /> : null}
         <Kpi l={t('stats.served')} v={cur.clients} p={prev.clients} />
         <Kpi l={t('stats.newClients')} v={cur.newClients} p={prev.newClients} />
         <Kpi l={t('stats.cancelled')} v={cur.cancelled + cur.noShow} p={prev.cancelled + prev.noShow} inverse />
         <Kpi l={t('stats.upcoming')} v={d.upcoming} />
+        {d.next7?.expected != null ? <Kpi l={t('stats.next7', { n: d.next7.bookings })} v={d.next7.expected} money /> : null}
+        {d.openPast?.amount != null && d.openPast.count ? <Kpi l={t('stats.openPast', { n: d.openPast.count })} v={d.openPast.amount} money /> : null}
       </View>
 
       <Text style={ui.section}>{t('stats.last30')}</Text>
       <Card>
         {d.canSeeMoney ? <Segmented options={[t('stats.revenueTab'), t('stats.bookingsTab')]} value={metric} onChange={setMetric} /> : null}
-        <Bars values={d.daily.map((x) => (money ? x.revenue : x.bookings) ?? 0)} labels={d.daily.map((x) => shortDate(x.day))} money={money} />
+        <Bars
+          values={d.daily.map((x) => (money ? x.revenue : x.bookings) ?? 0)}
+          extra={money ? d.daily.map((x) => Math.max(0, (x.expected ?? 0) - (x.revenue ?? 0))) : undefined}
+          labels={d.daily.map((x) => shortDate(x.day))}
+          money={money}
+        />
+        {money ? <Legend /> : null}
       </Card>
+
+      {d.forecast?.length ? (
+        <>
+          <Text style={ui.section}>{t(money ? 'stats.forecastMoney' : 'stats.forecast')}</Text>
+          <Card>
+            {money ? <Text style={[ui.muted, { fontSize: 12, marginBottom: 6 }]}>{t('stats.forecastHint')}</Text> : null}
+            <Bars
+              values={d.forecast.map((x) => (money ? 0 : x.bookings))}
+              extra={money ? d.forecast.map((x) => x.expected ?? 0) : undefined}
+              labels={d.forecast.map((x) => shortDate(x.day))}
+              money={money}
+            />
+          </Card>
+        </>
+      ) : null}
 
       <Text style={ui.section}>{t('stats.clients')}</Text>
       <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -154,15 +178,41 @@ function Kpi({ l, v, p, money, inverse, pct }: { l: string; v: number; p?: numbe
   );
 }
 
-function Bars({ values, labels, money }: { values: number[]; labels: string[]; money: boolean }) {
-  const max = Math.max(1, ...values);
+const EST = 'rgba(245, 197, 66, 0.35)';
+
+function Legend() {
+  const { t } = useT();
+  const dot = (c: string) => <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: c }} />;
+  return (
+    <View style={{ marginTop: 6, gap: 2 }}>
+      <View style={[ui.row, { gap: 6 }]}>
+        {dot(colors.gold)}
+        <Text style={[ui.muted, { fontSize: 11 }]}>{t('stats.legendReal')}</Text>
+      </View>
+      <View style={[ui.row, { gap: 6 }]}>
+        {dot(EST)}
+        <Text style={[ui.muted, { fontSize: 11 }]}>{t('stats.legendExpected')}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** `extra` = partea estimată, încă neîncasată (galben deschis), pusă deasupra barei. */
+function Bars({ values, extra, labels, money }: { values: number[]; extra?: number[]; labels: string[]; money: boolean }) {
+  const max = Math.max(1, ...values.map((v, i) => v + (extra?.[i] ?? 0)));
   return (
     <View>
       <Text style={[ui.muted, { fontSize: 11 }]}>{money ? lei(max) : max}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', height: 120, gap: 2, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-        {values.map((v, i) => (
-          <View key={i} style={{ flex: 1, height: `${Math.max(1, (v / max) * 100)}%`, backgroundColor: colors.gold, borderTopLeftRadius: 2, borderTopRightRadius: 2, opacity: v ? 1 : 0.25 }} />
-        ))}
+        {values.map((v, i) => {
+          const e = extra?.[i] ?? 0;
+          return (
+            <View key={i} style={{ flex: 1, height: `${Math.max(1, ((v + e) / max) * 100)}%`, opacity: v || e ? 1 : 0.25 }}>
+              {e ? <View style={{ flex: e, backgroundColor: EST, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} /> : null}
+              {v || !e ? <View style={{ flex: v || 1, backgroundColor: colors.gold, borderTopLeftRadius: e ? 0 : 2, borderTopRightRadius: e ? 0 : 2 }} /> : null}
+            </View>
+          );
+        })}
       </View>
       <View style={[ui.row, { justifyContent: 'space-between', marginTop: 4 }]}>
         <Text style={[ui.muted, { fontSize: 11 }]}>{labels[0]}</Text>
