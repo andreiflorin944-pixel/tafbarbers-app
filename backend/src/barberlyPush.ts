@@ -122,7 +122,11 @@ type Row = {
   tries: number | null;
   old_start: string | null;
   extras: string | null;
+  source: string;
 };
+const ROW_SELECT = `SELECT b.id, b.starts_at, b.ends_at, b.barber_id, b.service_id, b.source, ${WALKIN_NAME_SQL} AS client_name, o.barberly_id, o.tries, o.starts_at AS old_start,
+       (SELECT group_concat(x.service_id) FROM booking_extras x WHERE x.booking_id = b.id) AS extras
+     FROM bookings b JOIN clients c ON c.id = b.client_id LEFT JOIN barberly_outbox o ON o.booking_id = b.id`;
 
 const fmt = (t: string) => {
   const { day, hm } = roLocal(t);
@@ -259,6 +263,15 @@ function slotBody(s: PushSettings, tm: string, svc: string | string[], startMs: 
   };
 }
 
+/** Frizerul și serviciile din Barberly pentru o programare (toate serviciile, ex. Tuns + Tuns copii; cele nelegate se sar). */
+function mapRow(s: PushSettings, r: Row) {
+  const mapped = [r.service_id, ...(r.extras ?? '').split(',').filter(Boolean)].map((id) => s.services[id]).filter(Boolean);
+  return { tm: s.barbers[r.barber_id], svcs: mapped.length ? mapped : Object.values(s.services).slice(0, 1) };
+}
+const noteFor = (r: Row) => `Din aplicatia TAF: ${(r.client_name || 'client').slice(0, 60)}`;
+const CLIENT_CLASH =
+  'ATENȚIE: clientul s-a programat din aplicație sau de pe site, dar în Barberly ora era deja ocupată. Verifică în Barberly să nu fie un alt client la aceeași oră (programare dublă).';
+
 /** Începută deja: în Barberly se trimite de acum (rotunjit la 5 minute), ca ora să fie în viitor. */
 const fromNow = (startMs: number, now: Date) => Math.max(startMs, Math.ceil(now.getTime() / 300_000) * 300_000);
 
@@ -285,9 +298,7 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
   const horizon = iso(new Date(now.getTime() + 90 * 864e5));
 
   const rows = await env.DB.prepare(
-    `SELECT b.id, b.starts_at, b.ends_at, b.barber_id, b.service_id, ${WALKIN_NAME_SQL} AS client_name, o.barberly_id, o.tries, o.starts_at AS old_start,
-       (SELECT group_concat(x.service_id) FROM booking_extras x WHERE x.booking_id = b.id) AS extras
-     FROM bookings b JOIN clients c ON c.id = b.client_id LEFT JOIN barberly_outbox o ON o.booking_id = b.id
+    `${ROW_SELECT}
      WHERE b.status IN ${HOLDS_SLOT} AND b.barberly_ref IS NULL AND b.ends_at > ?4 AND b.starts_at < ?2
        AND (o.booking_id IS NULL
          OR (o.state = 'error' AND o.tries < ${MAX_TRIES})
@@ -299,10 +310,7 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
     .all<Row>();
 
   for (const r of rows.results) {
-    const tm = s.barbers[r.barber_id];
-    // Toate serviciile programării (ex. Tuns + Tuns copii), nu doar primul; cele nelegate de Barberly se sar.
-    const mapped = [r.service_id, ...(r.extras ?? '').split(',').filter(Boolean)].map((id) => s.services[id]).filter(Boolean);
-    const svcs = mapped.length ? mapped : Object.values(s.services).slice(0, 1);
+    const { tm, svcs } = mapRow(s, r);
     const svc = svcs[0];
     if (!tm || !svc) {
       await mark(env, r.id, { state: 'error', row: r, fail: true, detail: !tm ? 'Frizerul nu e legat de unul din Barberly (panou, mai jos).' : 'Niciun serviciu legat de Barberly.' });
@@ -311,8 +319,7 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
     }
     const startMs = fromNow(Date.parse(r.starts_at), now);
     const endMs = Date.parse(r.ends_at);
-    const note = `Din aplicatia TAF: ${(r.client_name || 'client').slice(0, 60)}`;
-    const mk = (a: number, b: number) => slotBody(s, tm, svcs, a, b, note);
+    const mk = (a: number, b: number) => slotBody(s, tm, svcs, a, b, noteFor(r));
     const old = idList(r.barberly_id);
     let cancelledOld = false;
     try {
@@ -343,7 +350,9 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
           detail = `Ora veche${r.old_start ? ` (${fmt(r.old_start)})` : ''} a rămas în Barberly: nu mai lasă schimbări atât de aproape de oră. Anuleaz-o de mână în Barberly. `;
       }
       const p = await place(env, apiKey, mk, startMs, endMs);
-      await mark(env, r.id, { barberlyId: p.ids.join(','), replaceIds: true, state: 'synced', row: r, detail: detail + placedNote(p) });
+      // Făcută de client (aplicație, site), dar în Barberly ora era ocupată: poate fi un client de acolo, deci se spune clar în panou.
+      const clientClash = r.source !== 'admin' && !old.length && (!p.ids.length || p.coveredMin > 0);
+      await mark(env, r.id, { barberlyId: p.ids.join(','), replaceIds: true, state: 'synced', row: r, detail: detail + (clientClash ? CLIENT_CLASH : placedNote(p)) });
       if (old.length || r.old_start) res.moved++;
       else res.sent++;
     } catch (e) {
@@ -379,6 +388,75 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
 
   await pushBlocks(env, s, apiKey, now, res);
   return res;
+}
+
+const CLAIM_MS = 8_000;
+const withTimeout = <T,>(p: Promise<T>, ms: number) =>
+  Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+/**
+ * Programare făcută de client (aplicație, site): se pune în Barberly PE LOC, înainte să-i spunem clientului „confirmat”,
+ * nu abia la următoarea trecere de 5 minute. Programările din Barberly ajung la noi prin e-mail cu câteva minute întârziere,
+ * deci în acel timp ora pare liberă la noi deși acolo a luat-o deja cineva (17 dec: Ali în Barberly, Lucian pe site, aceeași oră).
+ *  - 'ok': pusă în Barberly (cron-ul n-o mai trimite).
+ *  - 'taken': Barberly zice că ora e luată și ziua e de lucru acolo → alt client sau pauză acolo; programarea NU se face.
+ *  - 'later': trimiterea e oprită, Barberly nu răspunde sau nu se poate ști sigur (ex. ziua închisă în Barberly,
+ *    o oră veche de-a noastră încă neanulată acolo) → programarea rămâne, cron-ul o trimite ca până acum.
+ */
+export async function claimForClient(env: Env, bookingId: string, now = new Date()): Promise<'ok' | 'taken' | 'later'> {
+  const s = await getPushSettings(env);
+  if (!s.enabled || !s.keySealed || !s.locationId || !s.phone) return 'later';
+  const r = await env.DB.prepare(`${ROW_SELECT} WHERE b.id = ? AND b.barberly_ref IS NULL`).bind(bookingId).first<Row>();
+  if (!r) return 'later';
+  const { tm, svcs } = mapRow(s, r);
+  if (!tm || !svcs.length) return 'later';
+  try {
+    return await withTimeout(claim(env, s, r, tm, svcs, now), CLAIM_MS);
+  } catch (e) {
+    console.error('barberly claim', bookingId, e);
+    return 'later';
+  }
+}
+
+async function claim(env: Env, s: PushSettings, r: Row, tm: string, svcs: string[], now: Date): Promise<'ok' | 'taken' | 'later'> {
+  const apiKey = await unseal(env, s.keySealed!);
+  const startMs = fromNow(Date.parse(r.starts_at), now);
+  const endMs = Date.parse(r.ends_at);
+  try {
+    const b = await bapi<BBooking>(env, apiKey, 'POST', '/v1/bookings', slotBody(s, tm, svcs, startMs, endMs, noteFor(r)));
+    await mark(env, r.id, { barberlyId: b?.id || '', replaceIds: true, state: 'synced', row: r, detail: b?.status === 'Unconfirmed' ? 'În Barberly apare neconfirmată.' : '' });
+    return 'ok';
+  } catch (e) {
+    if (!isBusyError(errMsg(e))) return 'later';
+  }
+  // O oră de-a noastră pusă mai demult în Barberly (programare mutată sau anulată la noi, timp blocat șters) și încă
+  // neeliberată acolo poate fi ce ocupă ora: atunci nu e alt client, cron-ul le pune în ordine.
+  const own = await env.DB.prepare(
+    `SELECT 1 FROM barberly_outbox WHERE barber_id = ? AND booking_id != ? AND barberly_id IS NOT NULL AND barberly_id != ''
+       AND state IN ('synced', 'error') AND starts_at < ? AND ends_at > ? LIMIT 1`,
+  )
+    .bind(r.barber_id, r.id, iso(new Date(endMs)), iso(new Date(startMs)))
+    .first();
+  if (own) return 'later';
+  // Ziua e de lucru în Barberly? (are ore libere acolo, sau are programări venite din Barberly la acest frizer).
+  // Dacă nu (închis acolo, sau prea departe pentru Barberly), ora ocupată nu e un client: programarea rămâne.
+  const { day } = roLocal(new Date(startMs).toISOString());
+  const [y, m, d] = day.split('-').map(Number);
+  const days = await bapi<Array<{ year?: number; month?: number; day?: number; date?: string | null; isAvailable?: boolean }>>(
+    env,
+    apiKey,
+    'POST',
+    `/v1/locations/${s.locationId}/availability/${y}/${m}`,
+    { serviceIds: svcs, teamMemberId: tm },
+  ).catch(() => null);
+  const open = (days ?? []).some((x) => ((x.year === y && x.month === m && x.day === d) || (x.date ?? '').slice(0, 10) === day) && !!x.isAvailable);
+  if (open) return 'taken';
+  const theirs = await env.DB.prepare(
+    `SELECT 1 FROM bookings WHERE barber_id = ? AND barberly_ref IS NOT NULL AND status IN ${HOLDS_SLOT} AND starts_at >= ? AND starts_at < ? LIMIT 1`,
+  )
+    .bind(r.barber_id, iso(localToUtc(env.TIMEZONE, day, 0)), iso(localToUtc(env.TIMEZONE, addDays(day, 1), 0)))
+    .first();
+  return theirs ? 'taken' : 'later';
 }
 
 // --- Timpul blocat la noi (pauze, „Ocupat”, liber, curs, doar membri, concedii) → ocupat și în Barberly ---

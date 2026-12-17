@@ -169,6 +169,15 @@ export async function createBooking(
     throw new HttpError(409, 'slot_unavailable');
   }
   if (extras.length) await insertExtras(env, id, extras);
+  // Client (aplicație, site): ora se ia pe loc și în Barberly. Programările de acolo ajung la noi cu câteva minute întârziere
+  // (prin e-mail), deci dacă Barberly zice că ora e deja luată, clientul alege altă oră în loc să se suprapună.
+  if (input.source !== 'admin') {
+    const { claimForClient } = await import('./barberlyPush');
+    if ((await claimForClient(env, id).catch(() => 'later' as const)) === 'taken') {
+      await env.DB.batch([env.DB.prepare('DELETE FROM booking_extras WHERE booking_id = ?').bind(id), env.DB.prepare('DELETE FROM bookings WHERE id = ?').bind(id)]);
+      throw new HttpError(409, 'slot_unavailable');
+    }
+  }
   // Pachetul de sezon: voucherul clientului se leagă de programare (un voucher = o programare), iar codul apare în notiță,
   // ca echipa să-l scrie la „Card cadou” când marchează programarea plătită.
   if (service.gift_package) {
