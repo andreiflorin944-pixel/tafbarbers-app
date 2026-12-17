@@ -60,7 +60,12 @@ const server = http.createServer((q, s) => {
     }
     if (tooLate && /\/cancel$/.test(q.url)) return send(400, { title: 'Bad Request', detail: 'This booking can no longer be cancelled. The salon requires at least 12 ore notice.' });
     if (tooLate && q.method === 'PUT') return send(400, { title: 'Bad Request', detail: 'This booking can no longer be changed. The salon requires at least 12 ore notice.' });
-    if (q.method === 'PUT' && q.url.startsWith('/v1/bookings/')) return send(200, { id: q.url.split('/')[3], status: 'Confirmed' });
+    if (q.method === 'PUT' && q.url.startsWith('/v1/bookings/')) {
+      const t = body.timeSlot;
+      if (busy.some((b) => b.tm === body.teamMemberId && b.date === t.date && b.from < t.startMinutesOfDay + t.durationMinutes && b.to > t.startMinutesOfDay))
+        return send(400, { title: 'Bad Request', detail: 'Appointment time is already taken.' });
+      return send(200, { id: q.url.split('/')[3], status: 'Confirmed' });
+    }
     if (q.method === 'POST' && /\/v1\/bookings\/[^/]+\/cancel$/.test(q.url)) return send(204);
     send(404, { title: 'Not found' });
   });
@@ -323,6 +328,27 @@ try {
   const before = accepted.length;
   await req('POST', '/admin/barberly/push/run', {}, at);
   ok(accepted.filter((a) => a.note.includes('Client Site')).length === 1 && accepted.length >= before, 'cron does not send it again');
+  const cb = (await reqc('GET', '/me/bookings', null, ct)).body;
+  const mine = (Array.isArray(cb) ? cb : cb?.bookings ?? []).find((b) => b.start === cs2 && b.status === 'confirmed');
+  const bid = accepted.find((a) => a.note.includes('Client Site'))?.id;
+  ok(!!mine && !!bid, `client booking found ${!!mine} ${bid}`);
+  // Clientul își mută singur programarea pe o oră luată deja în Barberly: mutarea NU se face.
+  const cs3 = cslots[2].start;
+  busy.push({ tm: 'tm-andrei', date: cday, from: lm(cs3), to: lm(cs3) + 30 });
+  r = await reqc('POST', `/bookings/${mine?.id}/move`, { start: cs3 }, ct);
+  ok(r.status === 409 && r.body?.error === 'slot_unavailable', `client move onto Barberly client refused ${r.status} ${JSON.stringify(r.body)}`);
+  r = await reqc('GET', '/me/bookings', null, ct);
+  ok(JSON.stringify(r.body).includes(cs2), 'booking stays at the old time');
+  busy.length = 0;
+  // Pe o oră liberă și în Barberly: mutată acolo pe loc (același id), cron-ul nu mai are ce face.
+  calls.length = 0;
+  r = await reqc('POST', `/bookings/${mine?.id}/move`, { start: cs3 }, ct);
+  ok(r.status === 200, `client move on free slot ${r.status} ${JSON.stringify(r.body)}`);
+  const mput = calls.find((c) => c.method === 'PUT' && c.url === `/v1/bookings/${bid}`);
+  ok(mput && mput.body.timeSlot.startMinutesOfDay === lm(cs3), `moved in Barberly right away ${JSON.stringify(mput?.body.timeSlot)}`);
+  calls.length = 0;
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  ok(!calls.some((c) => c.url === `/v1/bookings/${bid}` || (c.method === 'POST' && c.url === '/v1/bookings' && c.body.note.includes('Client Site'))), 'cron does not move it again');
 
   r = await req('PUT', '/admin/barberly/push', { key: null }, at);
   ok(r.body.hasKey === false && r.body.enabled === false, 'key removed, push off');

@@ -429,13 +429,21 @@ async function claim(env: Env, s: PushSettings, r: Row, tm: string, svcs: string
   } catch (e) {
     if (!isBusyError(errMsg(e))) return 'later';
   }
+  return busyMeans(env, s, apiKey, r, tm, svcs, startMs, endMs);
+}
+
+/**
+ * Barberly a zis „ora luată”. E alt client (sau pauză) acolo → 'taken'; nu se poate ști sigur → 'later'.
+ * `self`: și ora veche a acestei programări (pusă deja în Barberly) poate fi ce ocupă ora nouă (mutare cu câteva minute).
+ */
+async function busyMeans(env: Env, s: PushSettings, apiKey: string, r: Row, tm: string, svcs: string[], startMs: number, endMs: number, self = false): Promise<'taken' | 'later'> {
   // O oră de-a noastră pusă mai demult în Barberly (programare mutată sau anulată la noi, timp blocat șters) și încă
   // neeliberată acolo poate fi ce ocupă ora: atunci nu e alt client, cron-ul le pune în ordine.
   const own = await env.DB.prepare(
-    `SELECT 1 FROM barberly_outbox WHERE barber_id = ? AND booking_id != ? AND barberly_id IS NOT NULL AND barberly_id != ''
+    `SELECT 1 FROM barberly_outbox WHERE barber_id = ? AND (booking_id != ? OR ?) AND barberly_id IS NOT NULL AND barberly_id != ''
        AND state IN ('synced', 'error') AND starts_at < ? AND ends_at > ? LIMIT 1`,
   )
-    .bind(r.barber_id, r.id, iso(new Date(endMs)), iso(new Date(startMs)))
+    .bind(r.barber_id, r.id, self ? 1 : 0, iso(new Date(endMs)), iso(new Date(startMs)))
     .first();
   if (own) return 'later';
   // Ziua e de lucru în Barberly? (are ore libere acolo, sau are programări venite din Barberly la acest frizer).
@@ -457,6 +465,82 @@ async function claim(env: Env, s: PushSettings, r: Row, tm: string, svcs: string
     .bind(r.barber_id, iso(localToUtc(env.TIMEZONE, day, 0)), iso(localToUtc(env.TIMEZONE, addDays(day, 1), 0)))
     .first();
   return theirs ? 'taken' : 'later';
+}
+
+type MoveClaim = { result: 'ok' | 'taken' | 'later'; commit?: () => Promise<void>; undo?: () => Promise<void> };
+
+/**
+ * Clientul își mută singur programarea (aplicația, „Mută programarea”): ora nouă se ia ÎNTÂI în Barberly, pe loc.
+ *  - 'ok': luată acolo; după ce mutarea reușește la noi se cheamă `commit` (eliberează ora veche, ține minte noul id),
+ *    iar dacă mutarea la noi nu reușește, `undo` lasă Barberly cum era.
+ *  - 'taken': în Barberly ora nouă e deja a altcuiva → mutarea NU se face.
+ *  - 'later': nu se poate ști acum → mutarea se face, cron-ul o trimite ca până acum.
+ */
+export async function claimMoveForClient(env: Env, bookingId: string, newStart: string, now = new Date()): Promise<MoveClaim> {
+  const s = await getPushSettings(env);
+  if (!s.enabled || !s.keySealed || !s.locationId || !s.phone) return { result: 'later' };
+  const r = await env.DB.prepare(`${ROW_SELECT} WHERE b.id = ? AND b.barberly_ref IS NULL`).bind(bookingId).first<Row>();
+  if (!r) return { result: 'later' };
+  const { tm, svcs } = mapRow(s, r);
+  if (!tm || !svcs.length) return { result: 'later' };
+  try {
+    return await withTimeout(claimMove(env, s, r, tm, svcs, newStart, now), CLAIM_MS);
+  } catch (e) {
+    console.error('barberly move claim', bookingId, e);
+    return { result: 'later' };
+  }
+}
+
+async function claimMove(env: Env, s: PushSettings, r: Row, tm: string, svcs: string[], newStart: string, now: Date): Promise<MoveClaim> {
+  const apiKey = await unseal(env, s.keySealed!);
+  const dur = Date.parse(r.ends_at) - Date.parse(r.starts_at);
+  const startMs = fromNow(Date.parse(newStart), now);
+  const endMs = Date.parse(newStart) + dur;
+  const moved: Row = { ...r, starts_at: iso(new Date(Date.parse(newStart))), ends_at: iso(new Date(endMs)) };
+  const note = noteFor(r);
+  const old = idList(r.barberly_id);
+  // Programarea e o singură bucată în Barberly: se mută acolo pe același id (Barberly nu se lovește de ora ei veche).
+  if (old.length === 1) {
+    try {
+      const b = await bapi<BBooking>(env, apiKey, 'PUT', `/v1/bookings/${old[0]}`, slotBody(s, tm, svcs, startMs, endMs, note));
+      const back = fromNow(Date.parse(r.starts_at), now);
+      return {
+        result: 'ok',
+        commit: () => mark(env, r.id, { barberlyId: b?.id || old[0], replaceIds: true, state: 'synced', row: moved, detail: '' }),
+        undo: async () => {
+          await bapi(env, apiKey, 'PUT', `/v1/bookings/${old[0]}`, slotBody(s, tm, svcs, back, Date.parse(r.ends_at), note)).catch(() => null);
+        },
+      };
+    } catch (e) {
+      const m = errMsg(e);
+      if (TOO_LATE.test(m) || !isBusyError(m)) return { result: 'later' };
+      return { result: await busyMeans(env, s, apiKey, r, tm, svcs, startMs, endMs) };
+    }
+  }
+  // Nepusă încă în Barberly (sau pusă pe bucăți): se pune ora nouă, apoi se eliberează cea veche.
+  try {
+    const b = await bapi<BBooking>(env, apiKey, 'POST', '/v1/bookings', slotBody(s, tm, svcs, startMs, endMs, note));
+    const nid = b?.id || '';
+    return {
+      result: 'ok',
+      commit: async () => {
+        const { stuck } = old.length ? await cancelIds(env, apiKey, old) : { stuck: [] as string[] };
+        await mark(env, r.id, {
+          barberlyId: nid,
+          replaceIds: true,
+          state: 'synced',
+          row: moved,
+          detail: stuck.length ? `Ora veche (${fmt(r.starts_at)}) a rămas în Barberly: nu mai lasă schimbări atât de aproape de oră. Anuleaz-o de mână în Barberly.` : '',
+        });
+      },
+      undo: async () => {
+        if (nid) await cancelIds(env, apiKey, [nid]);
+      },
+    };
+  } catch (e) {
+    if (!isBusyError(errMsg(e))) return { result: 'later' };
+    return { result: await busyMeans(env, s, apiKey, r, tm, svcs, startMs, endMs, old.length > 0) };
+  }
 }
 
 // --- Timpul blocat la noi (pauze, „Ocupat”, liber, curs, doar membri, concedii) → ocupat și în Barberly ---
