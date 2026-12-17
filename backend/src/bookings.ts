@@ -440,8 +440,20 @@ export async function moveByClient(env: Env, id: string, clientId: string, start
     clientId,
   });
   if (!slots.some((s) => Date.parse(s.start) === start.getTime() && s.barberId === cur.barberId)) throw new HttpError(409, 'slot_unavailable');
+  // Ora nouă se ia întâi și în Barberly: un client de acolo, încă necopiat la noi (e-mailul vine cu întârziere), nu se suprapune.
+  const { claimMoveForClient } = await import('./barberlyPush');
+  const claim = await claimMoveForClient(env, id, iso(start)).catch(() => ({ result: 'later' as const, commit: undefined, undo: undefined }));
+  if (claim.result === 'taken') throw new HttpError(409, 'slot_unavailable');
   // Ora e verificată mai sus pentru client; mutarea propriu-zisă (cu verificarea suprapunerii în aceeași instrucțiune) e cea din panou.
-  return editBooking(env, id, { start: iso(start), force: true, byClient: true }, null);
+  let updated;
+  try {
+    updated = await editBooking(env, id, { start: iso(start), force: true, byClient: true }, null);
+  } catch (e) {
+    await claim.undo?.().catch(() => null);
+    throw e;
+  }
+  await claim.commit?.().catch((e) => console.error('barberly move commit', id, e));
+  return updated;
 }
 
 // --- Cererea de plată în aplicație ---
