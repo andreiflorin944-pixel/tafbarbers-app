@@ -20,6 +20,7 @@ let tooLate = false;
 // Ore ocupate în Barberly (pauză, alt client): { tm, date, from, to } în minute locale. POST peste ele → „already taken”.
 const busy = [];
 const accepted = [];
+const closedDays = [];
 const server = http.createServer((q, s) => {
   let raw = '';
   q.on('data', (d) => (raw += d));
@@ -46,6 +47,16 @@ const server = http.createServer((q, s) => {
       const id = `bb-${++n}`;
       accepted.push({ id, ...body });
       return send(201, { id, status: 'Confirmed' });
+    }
+    // Zilele de lucru în Barberly: toate sunt „disponibile”, în afară de cele din `closedDays`.
+    const av = q.url.match(/^\/v1\/locations\/[^/]+\/availability\/(\d+)\/(\d+)$/);
+    if (q.method === 'POST' && av) {
+      const [y, m] = [+av[1], +av[2]];
+      const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      return send(200, Array.from({ length: n }, (_, i) => {
+        const date = `${y}-${String(m).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`;
+        return { date, year: y, month: m, day: i + 1, dayOfWeek: 'Monday', isAvailable: !closedDays.includes(date), timeSlots: [] };
+      }));
     }
     if (tooLate && /\/cancel$/.test(q.url)) return send(400, { title: 'Bad Request', detail: 'This booking can no longer be cancelled. The salon requires at least 12 ore notice.' });
     if (tooLate && q.method === 'PUT') return send(400, { title: 'Bad Request', detail: 'This booking can no longer be changed. The salon requires at least 12 ore notice.' });
@@ -256,6 +267,62 @@ try {
   await req('POST', '/admin/barberly/push/run', {}, at);
   const tput = calls.find((c) => c.method === 'PUT' && c.url === `/v1/bookings/${tp?.id}`);
   ok(tput && JSON.stringify(tput.body.serviceIds) === JSON.stringify(['bs-other']), `services updated in Barberly ${JSON.stringify(tput?.body.serviceIds)}`);
+
+  // Client (aplicație, site) pe o oră luată deja în Barberly de un client încă necopiat la noi (e-mailul vine cu întârziere):
+  // programarea NU se face, clientul primește „ora nu mai e liberă”. Pe o oră liberă: se pune în Barberly pe loc.
+  const ipc = { 'CF-Connecting-IP': `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
+  const phoneC = '0737' + String(Math.floor(Math.random() * 1e6)).padStart(6, '0');
+  const reqc = async (method, path, body, token) => {
+    const x = await fetch(B + path, { method, headers: { 'Content-Type': 'application/json', ...ipc, ...(token && { Authorization: `Bearer ${token}` }) }, body: body ? JSON.stringify(body) : undefined });
+    let j = null; try { j = await x.json(); } catch {}
+    return { status: x.status, body: j };
+  };
+  r = await reqc('POST', '/auth/otp', { phone: phoneC, email: `rasa${phoneC}@test.ro`, channel: 'email' });
+  r = await reqc('POST', '/auth/verify', { phone: phoneC, code: r.body?.devCode, name: 'Client Site', email: `rasa${phoneC}@test.ro`, acceptTerms: true });
+  const ct = r.body?.token;
+  ok(!!ct, 'client registered');
+  let cslots = [];
+  let cday = '';
+  for (let i = 6; i < 20 && cslots.length < 4; i++) {
+    cday = new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
+    r = await reqc('GET', `/availability?serviceId=svc-beard&barberId=barber-andrei&day=${cday}`);
+    if (r.status === 200 && r.body.length > 4) cslots = r.body;
+  }
+  ok(cslots.length > 4, 'client: day with free slots');
+  const cs = cslots[1].start;
+  busy.push({ tm: 'tm-andrei', date: cday, from: lm(cs), to: lm(cs) + 30 });
+  calls.length = 0;
+  r = await reqc('POST', '/bookings', { serviceId: 'svc-beard', barberId: 'barber-andrei', start: cs }, ct);
+  ok(r.status === 409 && r.body?.error === 'slot_unavailable', `client refused when Barberly already has someone ${r.status} ${JSON.stringify(r.body)}`);
+  ok(calls.some((c) => c.method === 'POST' && c.url === '/v1/bookings'), 'Barberly asked right away, not after 5 minutes');
+  r = await req('GET', `/admin/bookings?from=${cday}T00:00:00Z&to=${cday}T23:59:59Z`, null, at);
+  ok(!JSON.stringify(r.body ?? '').includes('Client Site'), 'refused booking not kept');
+  r = await reqc('GET', `/availability?serviceId=svc-beard&barberId=barber-andrei&day=${cday}`);
+  ok(r.body.some((x) => x.start === cs), 'slot still free at ours (taken only in Barberly)');
+  // Ziua închisă în Barberly (ex. prea departe pentru Barberly) și fără programări venite de acolo: nu e alt client, programarea se face.
+  let fday = '';
+  let fslots = [];
+  for (let i = 24; i > 14 && fslots.length < 2; i--) {
+    fday = new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
+    r = await reqc('GET', `/availability?serviceId=svc-beard&barberId=barber-andrei&day=${fday}`);
+    if (r.status === 200 && r.body.length > 2) fslots = r.body;
+  }
+  busy.push({ tm: 'tm-andrei', date: fday, from: 0, to: 24 * 60 });
+  closedDays.push(fday);
+  r = await reqc('POST', '/bookings', { serviceId: 'svc-beard', barberId: 'barber-andrei', start: fslots[1].start }, ct);
+  ok(r.status === 201, `closed day in Barberly: booking kept ${r.status} ${JSON.stringify(r.body)} ${fday}`);
+  if (r.status === 201) await reqc('POST', `/bookings/${r.body.id}/cancel`, {}, ct);
+  closedDays.length = 0;
+  busy.length = 0;
+  // Oră liberă și în Barberly: pusă acolo pe loc, cron-ul n-o mai trimite.
+  accepted.length = 0;
+  const cs2 = cslots[3].start;
+  r = await reqc('POST', '/bookings', { serviceId: 'svc-beard', barberId: 'barber-andrei', start: cs2 }, ct);
+  ok(r.status === 201, `client booking on free slot ${r.status}`);
+  ok(accepted.some((a) => a.note.includes('Client Site')), 'sent to Barberly immediately');
+  const before = accepted.length;
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  ok(accepted.filter((a) => a.note.includes('Client Site')).length === 1 && accepted.length >= before, 'cron does not send it again');
 
   r = await req('PUT', '/admin/barberly/push', { key: null }, at);
   ok(r.body.hasKey === false && r.body.enabled === false, 'key removed, push off');
