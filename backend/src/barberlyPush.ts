@@ -121,10 +121,11 @@ type Row = {
   barberly_id: string | null;
   tries: number | null;
   old_start: string | null;
+  old_end: string | null;
   extras: string | null;
   source: string;
 };
-const ROW_SELECT = `SELECT b.id, b.starts_at, b.ends_at, b.barber_id, b.service_id, b.source, ${WALKIN_NAME_SQL} AS client_name, o.barberly_id, o.tries, o.starts_at AS old_start,
+const ROW_SELECT = `SELECT b.id, b.starts_at, b.ends_at, b.barber_id, b.service_id, b.source, ${WALKIN_NAME_SQL} AS client_name, o.barberly_id, o.tries, o.starts_at AS old_start, o.ends_at AS old_end,
        (SELECT group_concat(x.service_id) FROM booking_extras x WHERE x.booking_id = b.id) AS extras
      FROM bookings b JOIN clients c ON c.id = b.client_id LEFT JOIN barberly_outbox o ON o.booking_id = b.id`;
 
@@ -272,6 +273,23 @@ const noteFor = (r: Row) => `Din aplicatia TAF: ${(r.client_name || 'client').sl
 const CLIENT_CLASH =
   'ATENȚIE: clientul s-a programat din aplicație sau de pe site, dar în Barberly ora era deja ocupată. Verifică în Barberly să nu fie un alt client la aceeași oră (programare dublă).';
 
+/**
+ * S-a eliberat în Barberly un interval (programare anulată sau mutată la noi): programările noastre de acolo care n-au putut fi
+ * puse (sau doar pe bucăți) pentru că intervalul era ocupat se retrimit, altfel ora lor rămâne liberă în Barberly și un client
+ * de acolo se poate programa peste ele. `endsAt` null = nu se știe sfârșitul (se iau 12 ore de la început).
+ */
+async function freed(env: Env, barberId: string | null, startsAt: string | null, endsAt: string | null, exceptId: string) {
+  if (!barberId || !startsAt) return;
+  const end = endsAt ?? iso(new Date(Date.parse(startsAt) + 12 * 3_600_000));
+  await env.DB.prepare(
+    `UPDATE barberly_outbox SET ends_at = NULL WHERE barber_id = ? AND booking_id != ? AND state = 'synced'
+       AND (barberly_id IS NULL OR barberly_id = '' OR detail LIKE '%ocupat%')
+       AND booking_id NOT LIKE '${BLOCK_PREFIX}%' AND starts_at < ? AND ends_at > ?`,
+  )
+    .bind(barberId, exceptId, end, startsAt)
+    .run();
+}
+
 /** Începută deja: în Barberly se trimite de acum (rotunjit la 5 minute), ca ora să fie în viitor. */
 const fromNow = (startMs: number, now: Date) => Math.max(startMs, Math.ceil(now.getTime() / 300_000) * 300_000);
 
@@ -296,6 +314,46 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
     await setSetting(env, 'barberly_push_all_services', true);
   }
   const horizon = iso(new Date(now.getTime() + 90 * 864e5));
+  // O singură dată: programările „acoperite” fără nimic pus în Barberly (ora era ocupată acolo la trimitere) se mai verifică o dată,
+  // fiindcă ce le ocupa (ex. o programare veche, anulată după) poate s-a eliberat între timp.
+  if (!(await getSetting<boolean>(env, 'barberly_repush_covered', false))) {
+    await env.DB.prepare(
+      `UPDATE barberly_outbox SET ends_at = NULL WHERE state = 'synced' AND (barberly_id IS NULL OR barberly_id = '' OR detail LIKE '%ocupat%')
+         AND booking_id NOT LIKE '${BLOCK_PREFIX}%' AND starts_at > ?`,
+    )
+      .bind(iso(now))
+      .run();
+    await setSetting(env, 'barberly_repush_covered', true);
+  }
+
+  // ÎNTÂI anulările: anulate (sau refuzate, expirate) la noi se anulează și în Barberly. Cele încheiate sau „n-a venit” rămân cum sunt.
+  // Înainte de programările noi, ca o programare nouă pe ora uneia tocmai anulate (ex. clientul anulează și reface) să nu fie
+  // găsită „ocupată” de cea veche, încă neanulată acolo (18 dec: Nepes la Andrei, apoi un client Barberly peste el).
+  const gone = await env.DB.prepare(
+    `SELECT o.booking_id, o.barberly_id, o.barber_id, o.starts_at, o.ends_at FROM barberly_outbox o JOIN bookings b ON b.id = o.booking_id
+     WHERE o.barberly_id IS NOT NULL AND o.barberly_id != '' AND o.state IN ('synced', 'error') AND o.tries < ${MAX_TRIES}
+       AND b.status = 'cancelled' AND b.starts_at > ? LIMIT ?`,
+  )
+    .bind(iso(now), limit)
+    .all<{ booking_id: string; barberly_id: string; barber_id: string | null; starts_at: string | null; ends_at: string | null }>();
+  for (const g of gone.results) {
+    const { stuck, why } = await cancelIds(env, apiKey, idList(g.barberly_id));
+    if (!stuck.length) {
+      await mark(env, g.booking_id, { state: 'cancelled', detail: '' });
+      await freed(env, g.barber_id, g.starts_at, g.ends_at, g.booking_id);
+      res.cancelled++;
+    } else {
+      await mark(env, g.booking_id, {
+        barberlyId: stuck.join(','),
+        replaceIds: true,
+        state: 'error',
+        fail: true,
+        detail: TOO_LATE.test(why) ? 'Anulată la noi, dar Barberly nu mai permite anularea atât de aproape de oră. Anuleaz-o de mână în Barberly.' : `Anulare: ${explain(why)}`,
+      });
+      res.errors++;
+    }
+  }
+
 
   const rows = await env.DB.prepare(
     `${ROW_SELECT}
@@ -328,6 +386,7 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
         try {
           const b = await bapi<BBooking>(env, apiKey, 'PUT', `/v1/bookings/${old[0]}`, mk(startMs, endMs));
           await mark(env, r.id, { barberlyId: b?.id || old[0], replaceIds: true, state: 'synced', row: r, detail: b?.status === 'Unconfirmed' ? 'În Barberly apare neconfirmată.' : '' });
+          if (r.old_start && r.old_start !== r.starts_at) await freed(env, r.barber_id, r.old_start, r.old_end, r.id);
           res.moved++;
           continue;
         } catch (e) {
@@ -346,6 +405,7 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
       if (old.length) {
         const { stuck } = await cancelIds(env, apiKey, old);
         cancelledOld = true;
+        if (!stuck.length && r.old_start) await freed(env, r.barber_id, r.old_start, r.old_end, r.id);
         if (stuck.length)
           detail = `Ora veche${r.old_start ? ` (${fmt(r.old_start)})` : ''} a rămas în Barberly: nu mai lasă schimbări atât de aproape de oră. Anuleaz-o de mână în Barberly. `;
       }
@@ -357,31 +417,6 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
       else res.sent++;
     } catch (e) {
       await mark(env, r.id, { state: 'error', row: r, fail: true, ...(cancelledOld && { barberlyId: null, replaceIds: true }), detail: explain(errMsg(e)) });
-      res.errors++;
-    }
-  }
-
-  // Anulate (sau refuzate, expirate) la noi: se anulează și în Barberly. Cele încheiate sau „n-a venit” rămân cum sunt.
-  const gone = await env.DB.prepare(
-    `SELECT o.booking_id, o.barberly_id FROM barberly_outbox o JOIN bookings b ON b.id = o.booking_id
-     WHERE o.barberly_id IS NOT NULL AND o.barberly_id != '' AND o.state IN ('synced', 'error') AND o.tries < ${MAX_TRIES}
-       AND b.status = 'cancelled' AND b.starts_at > ? LIMIT ?`,
-  )
-    .bind(iso(now), limit)
-    .all<{ booking_id: string; barberly_id: string }>();
-  for (const g of gone.results) {
-    const { stuck, why } = await cancelIds(env, apiKey, idList(g.barberly_id));
-    if (!stuck.length) {
-      await mark(env, g.booking_id, { state: 'cancelled', detail: '' });
-      res.cancelled++;
-    } else {
-      await mark(env, g.booking_id, {
-        barberlyId: stuck.join(','),
-        replaceIds: true,
-        state: 'error',
-        fail: true,
-        detail: TOO_LATE.test(why) ? 'Anulată la noi, dar Barberly nu mai permite anularea atât de aproape de oră. Anuleaz-o de mână în Barberly.' : `Anulare: ${explain(why)}`,
-      });
       res.errors++;
     }
   }
@@ -506,7 +541,10 @@ async function claimMove(env: Env, s: PushSettings, r: Row, tm: string, svcs: st
       const back = fromNow(Date.parse(r.starts_at), now);
       return {
         result: 'ok',
-        commit: () => mark(env, r.id, { barberlyId: b?.id || old[0], replaceIds: true, state: 'synced', row: moved, detail: '' }),
+        commit: async () => {
+          await mark(env, r.id, { barberlyId: b?.id || old[0], replaceIds: true, state: 'synced', row: moved, detail: '' });
+          await freed(env, r.barber_id, r.starts_at, r.ends_at, r.id);
+        },
         undo: async () => {
           await bapi(env, apiKey, 'PUT', `/v1/bookings/${old[0]}`, slotBody(s, tm, svcs, back, Date.parse(r.ends_at), note)).catch(() => null);
         },
@@ -525,6 +563,7 @@ async function claimMove(env: Env, s: PushSettings, r: Row, tm: string, svcs: st
       result: 'ok',
       commit: async () => {
         const { stuck } = old.length ? await cancelIds(env, apiKey, old) : { stuck: [] as string[] };
+        if (old.length && !stuck.length) await freed(env, r.barber_id, r.starts_at, r.ends_at, r.id);
         await mark(env, r.id, {
           barberlyId: nid,
           replaceIds: true,

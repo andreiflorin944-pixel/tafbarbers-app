@@ -66,7 +66,12 @@ const server = http.createServer((q, s) => {
         return send(400, { title: 'Bad Request', detail: 'Appointment time is already taken.' });
       return send(200, { id: q.url.split('/')[3], status: 'Confirmed' });
     }
-    if (q.method === 'POST' && /\/v1\/bookings\/[^/]+\/cancel$/.test(q.url)) return send(204);
+    if (q.method === 'POST' && /\/v1\/bookings\/[^/]+\/cancel$/.test(q.url)) {
+      // Ora ocupată de această programare se eliberează în Barberly.
+      const cid = q.url.split('/')[3];
+      for (let i = busy.length - 1; i >= 0; i--) if (busy[i].id === cid) busy.splice(i, 1);
+      return send(204);
+    }
     send(404, { title: 'Not found' });
   });
 });
@@ -349,6 +354,28 @@ try {
   calls.length = 0;
   await req('POST', '/admin/barberly/push/run', {}, at);
   ok(!calls.some((c) => c.url === `/v1/bookings/${bid}` || (c.method === 'POST' && c.url === '/v1/bookings' && c.body.note.includes('Client Site'))), 'cron does not move it again');
+
+  // Clientul anulează și reface aceeași oră: noua programare găsește ora ocupată de cea veche, încă neanulată în Barberly.
+  // Anularea se face ÎNTÂI, iar programarea „acoperită” se retrimite când ora se eliberează (18 dec: Nepes, apoi un client Barberly peste el).
+  const T = `${cday}T13:00:00Z`;
+  r = await req('POST', '/admin/bookings', { phone: '0722000444', name: 'Vechi Anulat', serviceId: 'svc-beard', barberId: 'barber-andrei', start: T, force: true, notify: false }, at);
+  const oldB = r.body;
+  accepted.length = 0;
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  const oldId = accepted.find((a) => a.note.includes('Vechi Anulat'))?.id;
+  ok(!!oldId, 'old booking placed in Barberly');
+  busy.push({ tm: 'tm-andrei', date: cday, from: lm(T), to: lm(T) + 30, id: oldId });
+  r = await req('POST', '/admin/bookings', { phone: '0722000333', name: 'Nou Acoperit', serviceId: 'svc-beard', barberId: 'barber-andrei', start: T, force: true, notify: false }, at);
+  const newB = r.body;
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  ok(!accepted.some((a) => a.note.includes('Nou Acoperit')), 'new one covered while the old one is still in Barberly');
+  r = await req('PATCH', `/admin/bookings/${oldB.id}`, { status: 'cancelled' }, at);
+  ok(r.body.status === 'cancelled', 'old one cancelled at us');
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  ok(!busy.some((b) => b.id === oldId), 'old one freed in Barberly');
+  ok(accepted.some((a) => a.note.includes('Nou Acoperit')), 'new one placed in Barberly in the same run, slot not left free');
+  r = await req('PATCH', `/admin/bookings/${newB.id}`, { status: 'cancelled' }, at);
+  await req('POST', '/admin/barberly/push/run', {}, at);
 
   r = await req('PUT', '/admin/barberly/push', { key: null }, at);
   ok(r.body.hasKey === false && r.body.enabled === false, 'key removed, push off');
