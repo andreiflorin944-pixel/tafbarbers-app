@@ -27,6 +27,15 @@ export type Env = {
   STRIPE_WEBHOOK_SECRET?: string;
   // Doar pentru teste locale: server de probă în locul api.stripe.com.
   STRIPE_MOCK_BASE?: string;
+  // Plata online prin NETOPIA Payments (România). Cu ambele puse, plățile noi merg prin NETOPIA în locul Stripe.
+  NETOPIA_API_KEY?: string;
+  /** Semnătura punctului de vânzare (Admin NETOPIA → Puncte de vânzare → Setări tehnice), XXXX-XXXX-XXXX-XXXX-XXXX. */
+  NETOPIA_POS_SIGNATURE?: string;
+  /** 1 = mediul de test NETOPIA (sandbox), fără bani reali. */
+  NETOPIA_SANDBOX?: string;
+  // Doar pentru teste locale: server de probă în locul NETOPIA și cheia publică de probă pentru semnătura IPN.
+  NETOPIA_MOCK_BASE?: string;
+  NETOPIA_PUBLIC_KEY?: string;
   // Adresa publică a serverului (ex. https://app.tafbarbers.ro), pentru linkuri și întoarcerea de la plată.
   // Opțională: fără ea se folosește adresa la care a venit cererea (ex. https://tafbarbers-api….workers.dev).
   PUBLIC_URL?: string;
@@ -57,8 +66,11 @@ export type Env = {
   DEV_OTP?: string;
 };
 
-/** Plata online e pornită când există ambele secrete Stripe (adresa publică se ia din cerere dacă PUBLIC_URL lipsește). */
-export const onlinePaymentsOn = (env: Env) => !!(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
+/** Plățile noi merg prin NETOPIA când are ambele chei puse; altfel prin Stripe. */
+export const paymentProvider = (env: Env): 'netopia' | 'stripe' | null =>
+  env.NETOPIA_API_KEY && env.NETOPIA_POS_SIGNATURE ? 'netopia' : env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET ? 'stripe' : null;
+/** Plata online e pornită când NETOPIA sau Stripe are cheile puse (adresa publică se ia din cerere dacă PUBLIC_URL lipsește). */
+export const onlinePaymentsOn = (env: Env) => paymentProvider(env) !== null;
 
 export type ClientSession = { kind: 'client'; clientId: string };
 // Drepturi configurabile pe conturile echipei. Administratorul de organizație le are pe toate;

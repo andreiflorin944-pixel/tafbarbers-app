@@ -24,6 +24,7 @@ import { captchaPublic, captchaSiteKey } from './captcha';
 import { unsubscribePublic } from './unsubscribe';
 import { giftWebPublic } from './giftWeb';
 import { webShopPublic } from './webShop';
+import { netopiaReturnUrl } from './netopia';
 
 const app = new Hono<AppEnv>();
 
@@ -227,6 +228,11 @@ const PAY_PAGE = {
 };
 app.get('/plata/:rez', async (c) => {
   const rez = c.req.param('rez');
+  // Întoarcerea de pe pagina NETOPIA: verificăm plata și trimitem clientul la pagina de succes sau „anulată” (aplicație sau site).
+  if (rez === 'netopia') {
+    const url = await netopiaReturnUrl(c.env, c.req.query('o') ?? '', c.req.query('renunt') === '1');
+    if (url) return c.redirect(url, 302);
+  }
   // Linkurile din mesaje (cererea de plată, plata abonamentului căzută) și întoarcerea din pagina Stripe „Schimbă cardul”.
   if (rez === 'deschide') return c.html(await openAppPage(c.env, c.req.query('tip') === 'sub' ? 'tafbarbers://subscriptions' : 'tafbarbers://bookings', requestLang(c)));
   const ok = rez === 'gata';

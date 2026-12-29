@@ -1,6 +1,7 @@
 import { newId, timingSafeEqual } from './auth';
 import { getSetting, setSetting } from './db';
-import { HttpError, onlinePaymentsOn, type Env } from './env';
+import { HttpError, onlinePaymentsOn, paymentProvider, type Env } from './env';
+import { createNetopiaCheckout, netopiaOn, netopiaRefund, netopiaStatus } from './netopia';
 import { activateGiftCard } from './growth';
 import { alertPayment } from './paymentAlert';
 import { activateSubscription } from './subscriptions';
@@ -49,6 +50,10 @@ export async function createCheckout(
   if (!Number.isInteger(p.amountBani) || p.amountBani < MIN_BANI) throw new HttpError(409, 'amount_too_small');
   const lang = LANGS.includes(p.lang ?? '') ? p.lang! : 'ro';
   const back = (rez: string) => `${p.base}/plata/${rez}?tip=${p.kind}&lang=${lang}`;
+  // Procesatorul din România (NETOPIA), când are cheile puse: aceleași pagini de întoarcere.
+  if (paymentProvider(env) === 'netopia') {
+    return createNetopiaCheckout(env, { ...p, lang, successUrl: p.successUrl ?? back('gata'), cancelUrl: p.cancelUrl ?? back('anulata') });
+  }
   const meta: Record<string, string> = { kind: p.kind, ref: p.ref, client: p.clientId, ...p.meta };
   const form = new URLSearchParams({
     mode: 'payment',
@@ -188,7 +193,7 @@ export async function recordPayment(
   }
 }
 
-async function applyPayment(env: Env, kind: Kind, ref: string, s: Session, pi: string | null, amount: number): Promise<Outcome> {
+export async function applyPayment(env: Env, kind: Kind, ref: string, s: Session, pi: string | null, amount: number): Promise<Outcome> {
   if (kind === 'gift') {
     const g = await env.DB.prepare('SELECT buyer_client_id, coalesce(price_bani, amount_bani) AS amount_bani, status, payment_ref FROM gift_cards WHERE id = ?')
       .bind(ref)
@@ -309,6 +314,20 @@ export async function refundPayment(env: Env, id: string, reason: string, retry 
     await env.DB.prepare(`UPDATE online_payments SET status = 'to_refund', note = ? WHERE id = ? AND status != 'refunded'`).bind(reason.slice(0, 300), id).run();
     return false;
   };
+  // Plată NETOPIA (ntp_…): returnarea se face la NETOPIA, pentru ce n-a fost returnat încă.
+  if (p.payment_intent?.startsWith('ntp_')) {
+    const left = p.amount_bani - p.refunded_bani;
+    const rid = await netopiaRefund(env, p.payment_intent, left);
+    if (!rid) return flag();
+    const at = iso(new Date());
+    await env.DB.prepare(
+      `UPDATE online_payments SET status = 'refunded', note = ?, refunded_at = ?, refunded_by = 'stripe', refund_ref = ?, refunded_bani = amount_bani, credit_bani = 0 WHERE id = ?`,
+    )
+      .bind(reason.slice(0, 300), at, rid, id)
+      .run();
+    await syncBookingRefund(env, p, at);
+    return true;
+  }
   // Plată recurentă (factură Stripe): plata cu care se returnează (pi_…) se ia din factură, dacă evenimentul n-a avut-o.
   if (!p.payment_intent && p.invoice_id && env.STRIPE_SECRET_KEY) {
     p.payment_intent = await invoicePaymentIntent(env, p.invoice_id).catch(() => null);
@@ -435,19 +454,30 @@ export async function refundCredit(env: Env, id: string, by: string): Promise<{ 
   const p = await env.DB.prepare('SELECT * FROM online_payments WHERE id = ?').bind(id).first<PaymentRow>();
   if (!p) throw new HttpError(404, 'not_found');
   if (p.status !== 'paid' || !(p.credit_bani > 0)) throw new HttpError(409, 'no_credit');
-  if (!env.STRIPE_SECRET_KEY) throw new HttpError(409, 'payments_off');
-  const pi = p.payment_intent ?? (p.invoice_id ? await invoicePaymentIntent(env, p.invoice_id).catch(() => null) : null);
-  if (!pi?.startsWith('pi_')) throw new HttpError(409, 'refund_failed');
   const amount = p.credit_bani;
-  const r = await stripePost(
-    env,
-    '/v1/refunds',
-    new URLSearchParams({ payment_intent: pi, amount: String(amount), 'metadata[payment]': id, 'metadata[kind]': p.kind, 'metadata[ref]': p.ref }),
-    `credit-refund-${id}-${p.refunded_bani}-${amount}`,
-  ).catch(() => null);
-  if (!r?.ok) {
-    console.error('stripe credit refund', id, r?.status, r?.json?.error?.message);
-    throw new HttpError(409, 'refund_failed');
+  let pi: string | null;
+  let refundRef: string | null;
+  if (p.payment_intent?.startsWith('ntp_')) {
+    // Plată NETOPIA: returnare parțială la NETOPIA.
+    if (!netopiaOn(env)) throw new HttpError(409, 'payments_off');
+    pi = p.payment_intent;
+    refundRef = await netopiaRefund(env, pi, amount);
+    if (!refundRef) throw new HttpError(409, 'refund_failed');
+  } else {
+    if (!env.STRIPE_SECRET_KEY) throw new HttpError(409, 'payments_off');
+    pi = p.payment_intent ?? (p.invoice_id ? await invoicePaymentIntent(env, p.invoice_id).catch(() => null) : null);
+    if (!pi?.startsWith('pi_')) throw new HttpError(409, 'refund_failed');
+    const r = await stripePost(
+      env,
+      '/v1/refunds',
+      new URLSearchParams({ payment_intent: pi, amount: String(amount), 'metadata[payment]': id, 'metadata[kind]': p.kind, 'metadata[ref]': p.ref }),
+      `credit-refund-${id}-${p.refunded_bani}-${amount}`,
+    ).catch(() => null);
+    if (!r?.ok) {
+      console.error('stripe credit refund', id, r?.status, r?.json?.error?.message);
+      throw new HttpError(409, 'refund_failed');
+    }
+    refundRef = r.json?.id ?? null;
   }
   const now = iso(new Date());
   const full = p.refunded_bani + amount >= p.amount_bani;
@@ -455,7 +485,7 @@ export async function refundCredit(env: Env, id: string, by: string): Promise<{ 
     `UPDATE online_payments SET credit_bani = credit_bani - ?, refunded_bani = refunded_bani + ?, refunded_at = ?, refunded_by = ?, refund_ref = ?,
        status = CASE WHEN ? THEN 'refunded' ELSE status END, note = ? WHERE id = ?`,
   )
-    .bind(amount, amount, now, by, r.json?.id ?? null, full ? 1 : 0, `Returnat pe card: ${(amount / 100).toFixed(2).replace('.', ',')} lei`, id)
+    .bind(amount, amount, now, by, refundRef, full ? 1 : 0, `Returnat pe card: ${(amount / 100).toFixed(2).replace('.', ',')} lei`, id)
     .run();
   // Programările anulate a căror plată era în sold: acum apar „returnată pe card”.
   await env.DB.prepare('UPDATE bookings SET online_refunded_at = ? WHERE online_credited_at IS NOT NULL AND online_refunded_at IS NULL AND online_payment_ref IN (?, ?)')
@@ -563,7 +593,7 @@ export async function listPayments(env: Env, f: { start: string; end: string; st
     refundRef: p.refund_ref,
     createdAt: p.created_at,
     refundedAt: p.refunded_at,
-    refundedBy: p.refunded_by === 'stripe' ? 'automat (Stripe)' : (p.refunded_by_name ?? (p.refunded_by ? 'echipa' : null)),
+    refundedBy: p.refunded_by === 'stripe' ? (p.payment_intent?.startsWith('ntp_') ? 'automat (NETOPIA)' : 'automat (Stripe)') : (p.refunded_by_name ?? (p.refunded_by ? 'echipa' : null)),
   }));
   const sum = (st: string) => items.filter((x) => x.status === st).reduce((n, x) => n + Math.round(x.amount * 100), 0) / 100;
   return {
@@ -584,6 +614,9 @@ export async function paymentsStatus(env: Env, reqUrl: string) {
   ]);
   return {
     on: onlinePaymentsOn(env),
+    // Cine primește plățile noi acum: 'netopia' (România) sau 'stripe'.
+    provider: paymentProvider(env),
+    netopia: await netopiaStatus(env, base),
     missing: { STRIPE_SECRET_KEY: !env.STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: !env.STRIPE_WEBHOOK_SECRET, PUBLIC_URL: !env.PUBLIC_URL },
     mode,
     base,

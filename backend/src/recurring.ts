@@ -1,5 +1,5 @@
 import { newId } from './auth';
-import { HttpError, onlinePaymentsOn, type Env } from './env';
+import { HttpError, onlinePaymentsOn, paymentProvider, type Env } from './env';
 import { CHECKOUT_EVENTS, handleStripeEvent, MIN_BANI, recordPayment, stripeCall, type Outcome, type Session } from './payments';
 import { sendTemplate } from './sendTemplate';
 import { activateSubscription, recurringInterval, type PlanRow } from './subscriptions';
@@ -94,6 +94,9 @@ export async function createRecurringCheckout(
   p: { clientId: string; plan: Pick<PlanRow, 'id' | 'name' | 'price_bani' | 'period_days'>; title: string; base: string; lang?: string | null; successUrl?: string; cancelUrl?: string },
 ): Promise<string | null> {
   if (!onlinePaymentsOn(env)) throw new HttpError(409, 'payments_off');
+  // Cu NETOPIA nu pornim abonamente cu retragere automată: se plătește o dată, iar luna următoare clientul plătește din nou din aplicație.
+  // (Abonamentele recurente pornite deja în Stripe merg mai departe prin Stripe, cât timp cheile Stripe rămân puse.)
+  if (paymentProvider(env) === 'netopia') return null;
   const iv = recurringInterval(p.plan.period_days);
   if (!iv) return null;
   if (p.plan.price_bani < MIN_BANI) throw new HttpError(409, 'amount_too_small');

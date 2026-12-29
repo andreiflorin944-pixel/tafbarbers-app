@@ -231,7 +231,8 @@ export type Business = {
   /** Zile (AAAA-LL-ZZ) închise de obicei în care lucrează totuși cineva (program pe zile din panou, ex. o duminică). */
   openDays?: string[];
   appearance?: Appearance;
-  onlinePayments?: boolean; // plata cu cardul în aplicație (Stripe) e pornită
+  onlinePayments?: boolean; // plata cu cardul în aplicație (NETOPIA sau Stripe) e pornită
+  autoRenewPay?: boolean; // retragerea automată lunară de pe card e posibilă (doar cu Stripe; cu NETOPIA clientul plătește singur în fiecare lună)
   /** Consilierul AI de tunsori e pornit în panou (cardul „Ce tunsoare mi se potrivește?”). */
   advisor?: boolean;
   /** Versiunea pozelor de tunsori (se schimbă când sunt refăcute sau înlocuite din panou). */
