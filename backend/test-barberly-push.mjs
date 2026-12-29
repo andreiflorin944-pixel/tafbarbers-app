@@ -77,6 +77,7 @@ const server = http.createServer((q, s) => {
 });
 await new Promise((r) => server.listen(8799, '127.0.0.1', r));
 
+const lm = (iso) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).split(':'); return +h * 60 + +m; };
 try {
   let r = await req('POST', '/admin/login', { email: 'owner@taf.ro', password: 'parola-lunga-1' });
   ok(r.status === 200, 'admin login');
@@ -166,17 +167,63 @@ try {
   r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: Doi Tunsori', text: `Numire nouă: Doi Tunsori\nCLIENT\nDoi Tunsori\n+40740000222\nCÂND\n${later.slice(0, 10)} 15:00\nSERVICII\nSkin Fade Haircut / Tuns Skin Fade\nTotal: 140 lei\nCU\nFlorin` }, at);
   ok(r.body.result === 'created' && /Atenție: în e-mail totalul e 140 lei/.test(r.body.detail), `warns when total is above services (${r.body.detail})`);
 
-  // Venită din Barberly și mutată la noi: nu o putem muta noi acolo, deci apare în lista „De mutat de mână”.
+  // Venită din Barberly și mutată la noi: pe a clientului n-o putem muta acolo, dar ora nouă se ține ocupată cu una de-a noastră,
+  // iar ora veche apare în lista „De anulat de mână”.
+  const fromStart = (await req('GET', `/admin/bookings?from=${later.slice(0, 10)}T00:00:00Z&to=${later.slice(0, 10)}T23:59:59Z`, null, at)).body;
+  const origStart = (Array.isArray(fromStart) ? fromStart : fromStart?.bookings ?? []).find((x) => x.id === fromBarberly)?.start;
   const moved2 = new Date(Date.parse(`${later.slice(0, 10)}T00:00:00Z`) + 86400_000 + 9 * 3600_000).toISOString().replace('.000Z', 'Z');
   r = await req('PATCH', `/admin/bookings/${fromBarberly}`, { start: moved2, force: true, notify: false }, at);
   ok(r.status === 200, 'Barberly booking moved at us');
   calls.length = 0;
+  accepted.length = 0;
   await req('POST', '/admin/barberly/push/run', {}, at);
-  ok(!calls.some((c) => c.method === 'PUT' || (c.method === 'POST' && c.url === '/v1/bookings')), 'Barberly booking not pushed back');
+  ok(!calls.some((c) => c.method === 'PUT'), 'client booking in Barberly not touched');
+  const hold = accepted.find((a) => a.note.includes('Florin Test'));
+  ok(hold && hold.timeSlot.startMinutesOfDay === lm(moved2), `new time held in Barberly ${JSON.stringify(hold?.timeSlot)}`);
   r = await req('GET', '/admin/barberly/push', null, at);
-  ok(r.body.manual?.length === 1 && r.body.manual[0].bookingId === fromBarberly && r.body.manual[0].startsAt === moved2, `listed to move by hand ${JSON.stringify(r.body.manual)}`);
-  r = await req('POST', '/admin/barberly/push/manual-done', { bookingId: fromBarberly, startsAt: moved2 }, at);
-  ok(r.status === 200 && r.body.manual.length === 0, '„Am mutat-o” removes it');
+  ok(r.body.manual?.length === 1 && r.body.manual[0].bookingId === fromBarberly && r.body.manual[0].action === 'cancel_old' && r.body.manual[0].fromAt === origStart && r.body.manual[0].startsAt === moved2, `listed: cancel the old time by hand ${JSON.stringify(r.body.manual)}`);
+  // Echipa anulează în Barberly ora veche: e-mailul de anulare NU anulează programarea la noi, iar rândul dispare singur.
+  const ohm = `${String(Math.floor(lm(origStart) / 60)).padStart(2, '0')}:${String(lm(origStart) % 60).padStart(2, '0')}`;
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Programare anulată: Florin Test', text: `Programare anulată\nCLIENT\nFlorin Test\n+40747857517\nCÂND\n${later.slice(0, 10)} ${ohm}\nSERVICII\nBarbă\nCU\nAndrei` }, at);
+  ok(r.status === 200 && r.body.result === 'updated' && r.body.bookingId === fromBarberly, `old-time cancel e-mail keeps booking (${r.body?.result}: ${r.body?.detail})`);
+  r = await req('GET', '/admin/barberly/push', null, at);
+  ok(!r.body.manual?.length, 'list cleared by the cancel e-mail');
+  // De acum e „a noastră”: mutată iar la noi, se mută și în Barberly (pe același id).
+  const moved3 = new Date(Date.parse(moved2) + 3600_000).toISOString().replace('.000Z', 'Z');
+  await req('PATCH', `/admin/bookings/${fromBarberly}`, { start: moved3, force: true, notify: false }, at);
+  calls.length = 0;
+  await req('POST', '/admin/barberly/push/run', {}, at);
+  ok(calls.some((c) => c.method === 'PUT' && c.url === `/v1/bookings/${hold?.id}` && c.body.timeSlot.startMinutesOfDay === lm(moved3)), 'later moves go to Barberly by themselves');
+
+  // Venită din Barberly și anulată la noi (ex. clientul din aplicație): rămâne de anulat de mână, până vine e-mailul de anulare.
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: Anul Lanoi', text: `Numire nouă: Anul Lanoi\nCLIENT\nAnul Lanoi\n+40740000777\nCÂND\n${later.slice(0, 10)} 18:00\nSERVICII\nBarbă\nCU\nAndrei` }, at);
+  const anul = r.body.bookingId;
+  ok(r.body.result === 'created', `imported ${r.body.result} ${r.body.detail}`);
+  r = await req('PATCH', `/admin/bookings/${anul}`, { status: 'cancelled' }, at);
+  ok(r.body.status === 'cancelled', 'cancelled at us');
+  r = await req('GET', '/admin/barberly/push', null, at);
+  ok(r.body.manual?.some((m) => m.bookingId === anul && m.action === 'cancel'), `listed: cancel in Barberly ${JSON.stringify(r.body.manual)}`);
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Programare anulată: Anul Lanoi', text: `Programare anulată\nCLIENT\nAnul Lanoi\n+40740000777\nCÂND\n${later.slice(0, 10)} 18:00\nSERVICII\nBarbă\nCU\nAndrei` }, at);
+  ok(r.body.result === 'cancelled' && r.body.bookingId === anul, `cancel e-mail recognised (${r.body.result}: ${r.body.detail})`);
+  r = await req('GET', '/admin/barberly/push', null, at);
+  ok(!r.body.manual?.some((m) => m.bookingId === anul), 'list cleared');
+
+  // WALK-IN din Barberly (fără telefon): intră la noi ca „Client fără programare”, iar anularea lui îl anulează.
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: WALK-IN', text: `Numire nouă: WALK-IN\nCLIENT\nWALK-IN\nCÂND\n${later.slice(0, 10)} 19:00\nSERVICII\nBarbă\nCU\nAndrei` }, at);
+  ok(r.body.result === 'created', `walk-in imported (${r.body.result}: ${r.body.detail})`);
+  const wk = r.body.bookingId;
+  r = await req('POST', '/admin/barberly/paste', { subject: 'Numire nouă: WALK-IN', text: `Programare anulată\nCLIENT\nWALK-IN\nCÂND\n${later.slice(0, 10)} 19:00\nSERVICII\nBarbă\nCU\nAndrei` }, at);
+  ok(r.body.result === 'cancelled' && r.body.bookingId === wk, `walk-in cancel (${r.body.result}: ${r.body.detail})`);
+
+  // Clientul are două programări în Barberly și o mută pe una: se mută cea din aceeași zi, nu se face una nouă.
+  const dA = later.slice(0, 10);
+  const dB = new Date(Date.parse(`${dA}T00:00:00Z`) + 2 * 86400_000).toISOString().slice(0, 10);
+  const mk2 = (subj, d, hm) => ({ subject: subj, text: `${subj}\nCLIENT\nDoi Programari\n+40740000888\nCÂND\n${d} ${hm}\nSERVICII\nBarbă\nCU\nAndrei` });
+  const pa = (await req('POST', '/admin/barberly/paste', mk2('Numire nouă: Doi Programari', dA, '16:30'), at)).body.bookingId;
+  const pb = (await req('POST', '/admin/barberly/paste', mk2('Numire nouă: Doi Programari', dB, '16:30'), at)).body.bookingId;
+  r = await req('POST', '/admin/barberly/paste', mk2('Numirea s-a schimbat: Doi Programari', dB, '17:30'), at);
+  ok(r.body.result === 'updated' && r.body.bookingId === pb, `change with two bookings moves the same-day one (${r.body.result}: ${r.body.detail})`);
+  for (const id of [pa, pb, wk]) await req('PATCH', `/admin/bookings/${id}`, { status: 'cancelled' }, at);
 
   // E-mail de modificare la ora la care programarea e deja la noi (mutată întâi la noi, apoi și în Barberly): nu se face dublură.
   r = await req('POST', '/admin/barberly/paste', { subject: `Numirea s-a schimbat: ${later.slice(0, 10)} 13:00 Tata Copil`, text: `Numirea s-a schimbat\nCLIENT\nTata Copil\n+40740000111\nCÂND\n${later.slice(0, 10)} 13:00\nSERVICII\nSkin Fade Haircut / Tuns Skin Fade, Kids Haircut / Tuns Copii (sub 7 ani)\nTotal\n125 lei\nCU\nFlorin` }, at);
@@ -217,7 +264,6 @@ try {
   const day2 = new Date(Date.now() + 6 * 864e5);
   while ([0, 6].includes(day2.getUTCDay())) day2.setUTCDate(day2.getUTCDate() + 1);
   const d2 = day2.toISOString().slice(0, 10);
-  const lm = (iso) => { const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso)).split(':'); return +h * 60 + +m; };
   const s2 = `${d2}T10:15:00Z`;
   busy.push({ tm: 'tm-florin', date: d2, from: lm(s2) - 15, to: lm(s2) + 15 });
   r = await req('POST', '/admin/bookings', { phone: '0722000777', name: 'Ion Pauza', serviceId: 'svc-haircut-beard-classic', barberId: 'barber-florin', start: s2, force: true, notify: false }, at);

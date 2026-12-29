@@ -119,15 +119,28 @@ type Row = {
   service_id: string;
   client_name: string;
   barberly_id: string | null;
+  o_state: string | null;
   tries: number | null;
   old_start: string | null;
   old_end: string | null;
   extras: string | null;
   source: string;
+  barberly_ref: string | null;
 };
-const ROW_SELECT = `SELECT b.id, b.starts_at, b.ends_at, b.barber_id, b.service_id, b.source, ${WALKIN_NAME_SQL} AS client_name, o.barberly_id, o.tries, o.starts_at AS old_start, o.ends_at AS old_end,
+/** Ora din Barberly (UTC) a unei programări venite de acolo; null pentru ale noastre. */
+const refStart = (r: Row) => (r.barberly_ref ? (r.barberly_ref.split('|')[1] ?? null) : null);
+const ROW_SELECT = `SELECT b.id, b.starts_at, b.ends_at, b.barber_id, b.service_id, b.source, b.barberly_ref, ${WALKIN_NAME_SQL} AS client_name, o.barberly_id, o.state AS o_state, o.tries, o.starts_at AS old_start, o.ends_at AS old_end,
        (SELECT group_concat(x.service_id) FROM booking_extras x WHERE x.booking_id = b.id) AS extras
      FROM bookings b JOIN clients c ON c.id = b.client_id LEFT JOIN barberly_outbox o ON o.booking_id = b.id`;
+
+/**
+ * Programare venită DIN Barberly, dar mutată la noi (altă oră sau alt frizer decât în Barberly). `barberly_ref` = „telefon|ora din Barberly|frizer”.
+ * Pe aceea n-o putem muta noi în Barberly (e a clientului acolo), dar putem ține ocupată ora nouă cu o programare de-a noastră,
+ * ca acolo să nu se programeze nimeni peste ea; ora veche rămâne de anulat de mână (lista din panou).
+ */
+export const MOVED_FROM_BARBERLY = `(b.barberly_ref IS NOT NULL AND b.barberly_ref != substr(b.barberly_ref, 1, instr(b.barberly_ref, '|')) || b.starts_at || '|' || b.barber_id)`;
+/** Ora din Barberly a unei programări venite de acolo (din `barberly_ref`). */
+const REF_START = `substr(b.barberly_ref, instr(b.barberly_ref, '|') + 1, 20)`;
 
 const fmt = (t: string) => {
   const { day, hm } = roLocal(t);
@@ -332,7 +345,8 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
   const gone = await env.DB.prepare(
     `SELECT o.booking_id, o.barberly_id, o.barber_id, o.starts_at, o.ends_at FROM barberly_outbox o JOIN bookings b ON b.id = o.booking_id
      WHERE o.barberly_id IS NOT NULL AND o.barberly_id != '' AND o.state IN ('synced', 'error') AND o.tries < ${MAX_TRIES}
-       AND b.status = 'cancelled' AND b.starts_at > ? LIMIT ?`,
+       AND (b.status = 'cancelled' OR (b.barberly_ref IS NOT NULL AND b.status IN ${HOLDS_SLOT} AND NOT ${MOVED_FROM_BARBERLY}))
+       AND b.starts_at > ? LIMIT ?`,
   )
     .bind(iso(now), limit)
     .all<{ booking_id: string; barberly_id: string; barber_id: string | null; starts_at: string | null; ends_at: string | null }>();
@@ -357,9 +371,10 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
 
   const rows = await env.DB.prepare(
     `${ROW_SELECT}
-     WHERE b.status IN ${HOLDS_SLOT} AND b.barberly_ref IS NULL AND b.ends_at > ?4 AND b.starts_at < ?2
+     WHERE b.status IN ${HOLDS_SLOT} AND (b.barberly_ref IS NULL OR ${MOVED_FROM_BARBERLY}) AND b.ends_at > ?4 AND b.starts_at < ?2
        AND (o.booking_id IS NULL
          OR (o.state = 'error' AND o.tries < ${MAX_TRIES})
+         OR o.state = 'cancelled'
          OR (o.state = 'synced' AND (o.starts_at IS NOT b.starts_at OR o.ends_at IS NOT b.ends_at OR o.barber_id IS NOT b.barber_id) AND o.tries < ${MAX_TRIES}))
      ORDER BY b.starts_at LIMIT ?3`,
   )
@@ -378,7 +393,8 @@ export async function runBarberlyPush(env: Env, now = new Date(), limit = 20) {
     const startMs = fromNow(Date.parse(r.starts_at), now);
     const endMs = Date.parse(r.ends_at);
     const mk = (a: number, b: number) => slotBody(s, tm, svcs, a, b, noteFor(r));
-    const old = idList(r.barberly_id);
+    // Anulate deja în Barberly (ex. programare din Barberly, întoarsă la ora ei de acolo, apoi mutată iar la noi): nu mai e nimic de mutat acolo.
+    const old = r.o_state === 'cancelled' ? [] : idList(r.barberly_id);
     let cancelledOld = false;
     try {
       // Mutare simplă (o singură bucată în Barberly): se mută acolo pe același id.
@@ -481,6 +497,13 @@ async function busyMeans(env: Env, s: PushSettings, apiKey: string, r: Row, tm: 
     .bind(r.barber_id, r.id, self ? 1 : 0, iso(new Date(endMs)), iso(new Date(startMs)))
     .first();
   if (own) return 'later';
+  // Programare venită din Barberly, mutată cu puțin: ce ocupă ora nouă poate fi chiar ora ei din Barberly (a aceluiași client).
+  const orig = refStart(r);
+  if (orig) {
+    const os = Date.parse(orig);
+    const oe = os + (Date.parse(r.ends_at) - Date.parse(r.starts_at));
+    if (os < endMs && oe > startMs) return 'later';
+  }
   // Ziua e de lucru în Barberly? (are ore libere acolo, sau are programări venite din Barberly la acest frizer).
   // Dacă nu (închis acolo, sau prea departe pentru Barberly), ora ocupată nu e un client: programarea rămâne.
   const { day } = roLocal(new Date(startMs).toISOString());
@@ -495,9 +518,9 @@ async function busyMeans(env: Env, s: PushSettings, apiKey: string, r: Row, tm: 
   const open = (days ?? []).some((x) => ((x.year === y && x.month === m && x.day === d) || (x.date ?? '').slice(0, 10) === day) && !!x.isAvailable);
   if (open) return 'taken';
   const theirs = await env.DB.prepare(
-    `SELECT 1 FROM bookings WHERE barber_id = ? AND barberly_ref IS NOT NULL AND status IN ${HOLDS_SLOT} AND starts_at >= ? AND starts_at < ? LIMIT 1`,
+    `SELECT 1 FROM bookings WHERE barber_id = ? AND id != ? AND barberly_ref IS NOT NULL AND status IN ${HOLDS_SLOT} AND starts_at >= ? AND starts_at < ? LIMIT 1`,
   )
-    .bind(r.barber_id, iso(localToUtc(env.TIMEZONE, day, 0)), iso(localToUtc(env.TIMEZONE, addDays(day, 1), 0)))
+    .bind(r.barber_id, r.id, iso(localToUtc(env.TIMEZONE, day, 0)), iso(localToUtc(env.TIMEZONE, addDays(day, 1), 0)))
     .first();
   return theirs ? 'taken' : 'later';
 }
@@ -514,8 +537,11 @@ type MoveClaim = { result: 'ok' | 'taken' | 'later'; commit?: () => Promise<void
 export async function claimMoveForClient(env: Env, bookingId: string, newStart: string, now = new Date()): Promise<MoveClaim> {
   const s = await getPushSettings(env);
   if (!s.enabled || !s.keySealed || !s.locationId || !s.phone) return { result: 'later' };
-  const r = await env.DB.prepare(`${ROW_SELECT} WHERE b.id = ? AND b.barberly_ref IS NULL`).bind(bookingId).first<Row>();
+  // Și programările venite din Barberly: ora nouă se ține ocupată acolo cu una de-a noastră (pe cea a clientului n-o putem muta).
+  const r = await env.DB.prepare(`${ROW_SELECT} WHERE b.id = ?`).bind(bookingId).first<Row>();
   if (!r) return { result: 'later' };
+  // Înapoi la ora lui din Barberly: acolo ora e deja a lui; cron-ul eliberează ce am pus noi în plus.
+  if (refStart(r) === iso(new Date(Date.parse(newStart)))) return { result: 'later' };
   const { tm, svcs } = mapRow(s, r);
   if (!tm || !svcs.length) return { result: 'later' };
   try {
@@ -533,7 +559,7 @@ async function claimMove(env: Env, s: PushSettings, r: Row, tm: string, svcs: st
   const endMs = Date.parse(newStart) + dur;
   const moved: Row = { ...r, starts_at: iso(new Date(Date.parse(newStart))), ends_at: iso(new Date(endMs)) };
   const note = noteFor(r);
-  const old = idList(r.barberly_id);
+  const old = r.o_state === 'cancelled' ? [] : idList(r.barberly_id);
   // Programarea e o singură bucată în Barberly: se mută acolo pe același id (Barberly nu se lovește de ora ei veche).
   if (old.length === 1) {
     try {
@@ -765,23 +791,61 @@ async function view(env: Env) {
 }
 
 const DONE_KEY = 'barberly_manual_done';
+export type ManualItem = {
+  bookingId: string;
+  /** Cheia pentru „Am făcut-o” (ora la care e de făcut ceva în Barberly). */
+  startsAt: string;
+  fromAt: string | null;
+  clientName: string;
+  barberName: string;
+  /** cancel_old: mutată la noi, ora nouă e ținută ocupată de noi în Barberly; ora veche (`fromAt`) e de anulat acolo.
+   *  cancel: anulată la noi, dar încă în Barberly la `startsAt` (venită din Barberly, sau Barberly n-a mai lăsat anularea). */
+  action: 'cancel_old' | 'cancel';
+};
 /**
- * Programări venite DIN Barberly pe care le-ați mutat la noi (panou sau aplicația echipei): pe acelea nu le putem muta noi
- * în Barberly (sunt ale clientului acolo), deci rămân de mutat de mână. Dispar când le bifați „Am mutat-o”,
- * când Barberly trimite singur noua oră sau când trece ora.
+ * Ce rămâne de făcut DE MÂNĂ în Barberly, fiindcă API-ul lor nu ne lasă:
+ *  - programări venite DIN Barberly mutate la noi (panou, aplicația echipei, clientul în aplicație): ora nouă o ținem noi ocupată
+ *    acolo, dar ora veche a clientului rămâne în Barberly până o anulează cineva;
+ *  - programări venite din Barberly anulate la noi (clientul în aplicație sau echipa): în Barberly încă stau pe oră;
+ *  - programări de-ale noastre anulate prea aproape de oră (Barberly cere 12 ore).
+ * Dispar când le bifați „Am făcut-o”, când vine e-mailul Barberly de anulare sau când trece ora.
  */
-async function manualMoves(env: Env) {
+async function manualMoves(env: Env): Promise<ManualItem[]> {
   const done = new Set((await getSetting<{ keys?: string[] }>(env, DONE_KEY, {})).keys ?? []);
-  const rows = await env.DB.prepare(
-    `SELECT b.id AS bookingId, b.starts_at AS startsAt, json_extract(e.detail, '$.from') AS fromAt, c.name AS clientName, br.name AS barberName
-     FROM bookings b JOIN clients c ON c.id = b.client_id JOIN barbers br ON br.id = b.barber_id
-     JOIN booking_events e ON e.id = (SELECT max(id) FROM booking_events WHERE booking_id = b.id AND kind = 'moved')
-     WHERE b.barberly_ref IS NOT NULL AND b.status IN ${HOLDS_SLOT} AND b.starts_at > ? AND json_extract(e.detail, '$.to') = b.starts_at
-     ORDER BY b.starts_at LIMIT 30`,
-  )
-    .bind(iso(new Date()))
-    .all<{ bookingId: string; startsAt: string; fromAt: string | null; clientName: string; barberName: string }>();
-  return rows.results.filter((r) => !done.has(`${r.bookingId}|${r.startsAt}`));
+  const now = iso(new Date());
+  const [moved, cancelled, stuck] = await Promise.all([
+    env.DB.prepare(
+      `SELECT b.id AS bookingId, b.starts_at AS startsAt, ${REF_START} AS fromAt, c.name AS clientName, br.name AS barberName
+       FROM bookings b JOIN clients c ON c.id = b.client_id JOIN barbers br ON br.id = b.barber_id
+       WHERE ${MOVED_FROM_BARBERLY} AND b.status IN ${HOLDS_SLOT} AND ${REF_START} > ? ORDER BY ${REF_START} LIMIT 30`,
+    )
+      .bind(now)
+      .all<Omit<ManualItem, 'action'>>(),
+    env.DB.prepare(
+      `SELECT b.id AS bookingId, ${REF_START} AS startsAt, NULL AS fromAt, c.name AS clientName, br.name AS barberName
+       FROM bookings b JOIN clients c ON c.id = b.client_id
+       JOIN barbers br ON br.id = substr(b.barberly_ref, instr(b.barberly_ref, '|') + 22)
+       WHERE b.barberly_ref IS NOT NULL AND b.status = 'cancelled' AND ${REF_START} > ?
+         AND NOT EXISTS (SELECT 1 FROM booking_events e WHERE e.booking_id = b.id AND e.kind = 'barberly_cancel')
+       ORDER BY ${REF_START} LIMIT 30`,
+    )
+      .bind(now)
+      .all<Omit<ManualItem, 'action'>>(),
+    env.DB.prepare(
+      `SELECT b.id AS bookingId, o.starts_at AS startsAt, NULL AS fromAt, ${WALKIN_NAME_SQL} AS clientName, br.name AS barberName
+       FROM barberly_outbox o JOIN bookings b ON b.id = o.booking_id JOIN clients c ON c.id = b.client_id JOIN barbers br ON br.id = coalesce(o.barber_id, b.barber_id)
+       WHERE o.state = 'error' AND b.status = 'cancelled' AND o.barberly_id IS NOT NULL AND o.barberly_id != '' AND o.starts_at > ?
+       ORDER BY o.starts_at LIMIT 30`,
+    )
+      .bind(now)
+      .all<Omit<ManualItem, 'action'>>(),
+  ]);
+  const all: ManualItem[] = [
+    ...moved.results.map((r) => ({ ...r, action: 'cancel_old' as const })),
+    ...cancelled.results.map((r) => ({ ...r, action: 'cancel' as const })),
+    ...stuck.results.map((r) => ({ ...r, action: 'cancel' as const })),
+  ];
+  return all.filter((r) => !done.has(`${r.bookingId}|${r.startsAt}`)).sort((a, b) => (a.fromAt ?? a.startsAt).localeCompare(b.fromAt ?? b.startsAt));
 }
 
 barberlyPushAdmin.post('/barberly/push/manual-done', async (c) => {

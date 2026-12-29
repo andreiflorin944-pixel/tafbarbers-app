@@ -4,7 +4,8 @@ import { newId, normalizePhone, randomToken, sha256 } from './auth';
 import { getBooking, HOLDS_SLOT, logBookingEvent } from './bookings';
 import { getSetting, setSetting } from './db';
 import { HttpError, type AppEnv, type Env } from './env';
-import { iso, localToUtc } from './time';
+import { iso, localDay, localToUtc, roLocal } from './time';
+import { WALKIN_ID, WALKIN_LABEL } from './walkin';
 import { pushedPhone } from './barberlyPush';
 import { notifyStaff } from './staffNotify';
 
@@ -153,11 +154,14 @@ export function parseMail(subject: string, lines: string[]): ParsedMail {
     ? 'cancel'
     : /reprogram|modificat|schimbat|mutat|resched|changed|updated|actualizat/.test(head)
       ? 'change'
-      : phone && when
+      : (phone || isWalkinName(clientName)) && when
         ? 'new'
         : 'unknown';
   return { kind, clientName, phone, day: when?.day ?? null, minutes: when?.minutes ?? null, services, totalBani, barber };
 }
+
+/** „WALK-IN”: client trecut în Barberly fără nume și telefon (intrat de pe stradă). */
+export const isWalkinName = (name: string) => /^walk ?in\b/.test(fold(name));
 
 type Svc = { id: string; name: string; duration_min: number; price_bani: number };
 
@@ -231,9 +235,12 @@ export type ImportResult = { kind: ParsedMail['kind']; result: string; detail: s
 export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Promise<ImportResult> {
   const out = (result: string, detail = '', bookingId: string | null = null): ImportResult => ({ kind: p.kind, result, detail, bookingId });
   if (p.kind === 'unknown') return out('ignored', 'Nu pare un e-mail de programare de la Barberly.');
-  if (!p.phone) return out('error', 'Lipsește telefonul clientului.');
+  // Clientul fără programare din Barberly (WALK-IN, fără telefon): intră la noi tot ca „Client fără programare”, ca ora să fie ocupată și la noi.
+  const walkin = !p.phone && isWalkinName(p.clientName);
+  if (!p.phone && !walkin) return out('error', 'Lipsește telefonul clientului.');
   if (!p.day || p.minutes === null) return out('error', 'Nu am înțeles data și ora.');
   const start = localToUtc(env.TIMEZONE, p.day, p.minutes);
+  const key = p.phone ?? WALKIN_KEY;
   // Programările trimise de noi în Barberly (cu numărul salonului drept „client”) sunt deja la noi: nu se copiază înapoi.
   // Doar când chiar am trimis una la ora asta: numărul salonului poate fi și al cuiva care se programează de-adevăratelea în Barberly.
   if (p.phone === (await pushedPhone(env))) {
@@ -244,17 +251,53 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
     )
       .bind(iso(start))
       .first();
-    if (ours) return out('ignored', 'Programare trimisă din aplicația TAF în Barberly.');
+    if (ours) {
+      // Anulată de mână în Barberly (ex. Barberly n-a lăsat anularea automată, cu mai puțin de 12 ore înainte): gata, nu mai e de făcut nimic.
+      if (p.kind === 'cancel') {
+        await env.DB.prepare(
+          `UPDATE barberly_outbox SET state = 'cancelled', detail = 'Anulată și în Barberly.', updated_at = ?2
+           WHERE state = 'error' AND booking_id IN (SELECT id FROM bookings WHERE status = 'cancelled' AND starts_at = ?1)`,
+        )
+          .bind(iso(start), iso(now))
+          .run();
+      }
+      return out('ignored', 'Programare trimisă din aplicația TAF în Barberly.');
+    }
   }
 
   if (p.kind === 'cancel') {
-    const b = await env.DB.prepare(
-      `SELECT b.id FROM bookings b JOIN clients c ON c.id = b.client_id
-       WHERE c.phone = ? AND b.starts_at = ? AND b.status IN ${HOLDS_SLOT} ORDER BY b.barberly_ref IS NULL LIMIT 1`,
-    )
-      .bind(p.phone, iso(start))
-      .first<{ id: string }>();
-    if (!b) return out('ignored', 'Nu există la noi o programare activă la ora asta pentru acest client.');
+    const b = walkin
+      ? await env.DB.prepare(`SELECT id FROM bookings WHERE client_id = ? AND barberly_ref LIKE ? AND status IN ${HOLDS_SLOT} LIMIT 1`)
+          .bind(WALKIN_ID, `${WALKIN_KEY}|${iso(start)}|%`)
+          .first<{ id: string }>()
+      : await env.DB.prepare(
+          `SELECT b.id FROM bookings b JOIN clients c ON c.id = b.client_id
+           WHERE c.phone = ? AND b.starts_at = ? AND b.status IN ${HOLDS_SLOT} ORDER BY b.barberly_ref IS NULL LIMIT 1`,
+        )
+          .bind(p.phone, iso(start))
+          .first<{ id: string }>();
+    if (!b) {
+      // Venită din Barberly la ora asta, dar anulată sau mutată între timp la noi: e-mailul e anularea ei de acolo (făcută de mână, din lista din panou).
+      const ref = await env.DB.prepare(`SELECT id, status, starts_at FROM bookings WHERE barberly_ref LIKE ? ORDER BY status IN ${HOLDS_SLOT} DESC LIMIT 1`)
+        .bind(`${key}|${iso(start)}|%`)
+        .first<{ id: string; status: string; starts_at: string }>();
+      if (ref && ref.status === 'cancelled') {
+        await logBookingEvent(env, ref.id, 'barberly_cancel', {}, null);
+        return out('cancelled', 'Era deja anulată la noi; acum e anulată și în Barberly.', ref.id);
+      }
+      if (ref && (ref.status === 'confirmed' || ref.status === 'requested')) {
+        // Mutată la noi: ora nouă e deja ținută ocupată în Barberly de noi. De acum e „a noastră”: mutările și anularea ei merg singure în Barberly.
+        await env.DB.prepare('UPDATE bookings SET barberly_ref = NULL WHERE id = ?').bind(ref.id).run();
+        await env.DB.prepare('UPDATE barberly_outbox SET ends_at = NULL WHERE booking_id = ?').bind(ref.id).run();
+        await logBookingEvent(env, ref.id, 'barberly_cancel_old', { at: iso(start) }, null);
+        return out(
+          'updated',
+          `Ora veche din Barberly s-a anulat; programarea rămâne la noi la ora nouă (${roLocal(ref.starts_at).hm}). Dacă de fapt clientul a renunțat, anuleaz-o și la noi.`,
+          ref.id,
+        );
+      }
+      return out('ignored', 'Nu există la noi o programare activă la ora asta pentru acest client.');
+    }
     await env.DB.prepare(`UPDATE bookings SET status = 'cancelled', cancelled_at = ?, cancelled_by = 'client' WHERE id = ?`).bind(iso(now), b.id).run();
     await logBookingEvent(env, b.id, 'barberly_cancel', {}, null);
     await tellStaff(env, b.id, 'cancelled');
@@ -311,7 +354,8 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
       );
   };
 
-  if (p.kind === 'change') {
+  let multi = '';
+  if (p.kind === 'change' && !walkin) {
     // E-mailul de modificare are doar ora nouă: dacă clientul are o singură programare viitoare venită din Barberly, aceea se mută.
     const prev = await env.DB.prepare(
       `SELECT b.id, b.starts_at, b.barber_id FROM bookings b JOIN clients c ON c.id = b.client_id
@@ -322,26 +366,33 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
     // Mutată deja la noi la aceeași oră (ex. mutată întâi în panou, apoi și în Barberly): nu e programare nouă, doar se pune ora nouă ca referință.
     const same = prev.results.find((r) => r.starts_at === iso(start) && r.barber_id === barber.id);
     if (same) {
-      await env.DB.prepare('UPDATE bookings SET barberly_ref = ? WHERE id = ?').bind(refOf(p.phone, start, barber.id), same.id).run();
+      await env.DB.prepare('UPDATE bookings SET barberly_ref = ? WHERE id = ?').bind(refOf(key, start, barber.id), same.id).run();
       return out('updated', 'Programarea era deja la ora asta la noi.', same.id);
     }
-    if (prev.results.length === 1 && prev.results[0].starts_at !== iso(start)) {
-      const id = prev.results[0].id;
+    // Mai multe programări viitoare din Barberly: se mută cea din aceeași zi, la același frizer (dacă e una singură).
+    const day = (t: string) => localDay(env.TIMEZONE, new Date(t));
+    const sameDay = prev.results.filter((r) => r.barber_id === barber.id && day(r.starts_at) === p.day);
+    const pick = prev.results.length === 1 ? prev.results[0] : sameDay.length === 1 ? sameDay[0] : null;
+    if (prev.results.length > 1 && !pick) multi = ` Atenție: clientul are ${prev.results.length} programări din Barberly și nu știu pe care a mutat-o; am pus-o ca programare nouă. Anulează la noi pe cea veche.`;
+    if (pick && pick.starts_at !== iso(start)) {
+      const id = pick.id;
       await env.DB.prepare(
         `UPDATE bookings SET starts_at = ?, ends_at = ?, barber_id = ?, service_id = ?, price_bani = ?, note = ?, barberly_ref = ?,
            location_id = (SELECT location_id FROM barbers WHERE id = ?) WHERE id = ?`,
       )
-        .bind(iso(start), iso(end), barber.id, found[0].id, price, note, refOf(p.phone, start, barber.id), barber.id, id)
+        .bind(iso(start), iso(end), barber.id, found[0].id, price, note, refOf(key, start, barber.id), barber.id, id)
         .run();
       await saveExtras(id);
-      await logBookingEvent(env, id, 'barberly_change', { from: prev.results[0].starts_at, to: iso(start) }, null);
-      await tellStaff(env, id, 'moved', { fromStart: prev.results[0].starts_at, fromBarberId: prev.results[0].barber_id });
+      await logBookingEvent(env, id, 'barberly_change', { from: pick.starts_at, to: iso(start) }, null);
+      await tellStaff(env, id, 'moved', { fromStart: pick.starts_at, fromBarberId: pick.barber_id });
       return out('updated', warn.trim(), id);
     }
   }
 
-  let client = await env.DB.prepare('SELECT id, name FROM clients WHERE phone = ? AND deleted_at IS NULL').bind(p.phone).first<{ id: string; name: string }>();
-  if (!client) {
+  let client = walkin
+    ? { id: WALKIN_ID, name: WALKIN_LABEL }
+    : await env.DB.prepare('SELECT id, name FROM clients WHERE phone = ? AND deleted_at IS NULL').bind(p.phone).first<{ id: string; name: string }>();
+  if (!client && p.phone) {
     // Numărul a fost îmbinat în altă fișă (Posibile duplicate): programarea merge acolo, fără fișă nouă.
     const merged = await clientIdByPhone(env, p.phone);
     if (merged) client = await env.DB.prepare('SELECT id, name FROM clients WHERE id = ?').bind(merged).first<{ id: string; name: string }>();
@@ -349,7 +400,7 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
   if (!client) {
     client = { id: newId('cl'), name: p.clientName.slice(0, 80) };
     await env.DB.prepare('INSERT INTO clients (id, phone, name, marketing_push) VALUES (?, ?, ?, 0)').bind(client.id, p.phone, client.name).run();
-  } else if (!client.name && p.clientName) {
+  } else if (!walkin && !client.name && p.clientName) {
     await env.DB.prepare('UPDATE clients SET name = ? WHERE id = ?').bind(p.clientName.slice(0, 80), client.id).run();
   }
 
@@ -366,16 +417,16 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
   const stamp = iso(now);
   // Reminder-ele le trimite Barberly: la noi se marchează ca trimise, ca clientul să nu primească două.
   const res = await env.DB.prepare(
-    `INSERT OR IGNORE INTO bookings (id, client_id, barber_id, service_id, starts_at, ends_at, price_bani, source, note, status, location_id, barberly_ref, reminder_24h_at, reminder_2h_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', ?, 'confirmed', (SELECT location_id FROM barbers WHERE id = ?), ?, ?, ?)`,
+    `INSERT OR IGNORE INTO bookings (id, client_id, barber_id, service_id, starts_at, ends_at, price_bani, source, note, status, location_id, barberly_ref, reminder_24h_at, reminder_2h_at, walkin_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', ?, 'confirmed', (SELECT location_id FROM barbers WHERE id = ?), ?, ?, ?, ?)`,
   )
-    .bind(id, client.id, barber.id, found[0].id, iso(start), iso(end), price, note, barber.id, refOf(p.phone, start, barber.id), stamp, stamp)
+    .bind(id, client.id, barber.id, found[0].id, iso(start), iso(end), price, note, barber.id, refOf(key, start, barber.id), stamp, stamp, walkin ? 'Walk-in (Barberly)' : null)
     .run();
   if (!res.meta.changes) return out('duplicate', 'Programarea există deja.');
   await saveExtras(id);
   await logBookingEvent(env, id, 'barberly_import', {}, null);
   await tellStaff(env, id, 'new');
-  return out('created', `${overlap ? 'Atenție: se suprapune cu o altă programare a frizerului.' : ''}${warn}`.trim(), id);
+  return out('created', `${overlap ? 'Atenție: se suprapune cu o altă programare a frizerului.' : ''}${warn}${multi}`.trim(), id);
 }
 
 /** Anunțul pe telefon pentru frizer, patron și administrator (doar echipa; clientului nu i se trimite nimic). */
@@ -385,6 +436,8 @@ async function tellStaff(env: Env, id: string, ev: 'new' | 'moved' | 'cancelled'
 }
 
 const refOf = (phone: string, start: Date, barberId: string) => `${phone}|${iso(start)}|${barberId}`;
+/** În `barberly_ref`, în locul telefonului, pentru clienții fără programare (WALK-IN) din Barberly. */
+const WALKIN_KEY = 'walkin';
 
 export type InboundMail = { id?: string; from?: string; subject?: string; html?: string; text?: string };
 
