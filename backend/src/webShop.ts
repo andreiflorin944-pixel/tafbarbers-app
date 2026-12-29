@@ -6,7 +6,7 @@
 import { Hono } from 'hono';
 import { captchaSiteKey } from './captcha';
 import { getBusiness } from './db';
-import { onlinePaymentsOn, type AppEnv } from './env';
+import { onlinePaymentsOn, paymentProvider, type AppEnv } from './env';
 import { getAutomations } from './growth';
 import { getCustomSubSettings } from './customSubs';
 
@@ -271,6 +271,8 @@ webShopPublic.get('/cont', async (c) => {
     otpSms: auto.otpSms,
     captcha,
     pay: onlinePaymentsOn(c.env),
+    // Retragerea automată lunară merge doar cu Stripe; cu NETOPIA rămâne „Plătesc eu în fiecare lună”.
+    autoPay: paymentProvider(c.env) === 'stripe',
     gift: auto.giftCard.enabled,
     custom: custom.enabled,
     cancelled: c.req.query('anulat') === '1',
@@ -365,7 +367,7 @@ if(bs.length>1&&!br)return h;
 var list=data.svcs.filter(function(s){return(!cs.serviceIds.length||cs.serviceIds.indexOf(s.id)>=0)&&(!br||!br.serviceIds||!br.serviceIds.length||br.serviceIds.indexOf(s.id)>=0)});
 var visits=Object.keys(qty).reduce(function(a,k){return a+(list.some(function(s){return s.id===k})?qty[k]:0)},0);
 h+='<div class="card">'+list.map(function(s){var q=qty[s.id]||0,price=br&&br.prices&&br.prices[s.id]!=null?br.prices[s.id]:s.price;return'<div class="row" style="padding:8px 0"><div class="grow"><div class="t" style="font-size:16px">'+e(s.name)+'</div><div class="m">'+lei(price)+'</div></div><div class="qty"><button data-dec="'+e(s.id)+'">−</button><b>'+q+'</b><button data-inc="'+e(s.id)+'"'+(visits>=cs.maxVisits?' disabled':'')+'>+</button></div></div>'}).join('')+'<hr><div class="m">'+e(t('visits',visits+' / '+cs.maxVisits))+'</div><div id="quote"></div></div>';
-h+='<div class="card"><label class="radio"><input type="radio" name="ar" value="1"'+(autoRenew?' checked':'')+'><span><b>'+e(t('autoRenew'))+'</b><br><span class="m">'+e(t('autoRenewText'))+'</span></span></label><hr><label class="radio"><input type="radio" name="ar" value="0"'+(autoRenew?'':' checked')+'><span><b>'+e(t('manual'))+'</b><br><span class="m">'+e(t('manualText'))+'</span></span></label></div>';
+if(!C.autoPay)autoRenew=false;h+='<div class="card">'+(C.autoPay?'<label class="radio"><input type="radio" name="ar" value="1"'+(autoRenew?' checked':'')+'><span><b>'+e(t('autoRenew'))+'</b><br><span class="m">'+e(t('autoRenewText'))+'</span></span></label><hr>':'')+'<label class="radio"><input type="radio" name="ar" value="0"'+(autoRenew?'':' checked')+'><span><b>'+e(t('manual'))+'</b><br><span class="m">'+e(t('manualText'))+'</span></span></label></div>';
 h+='<button class="btn" id="buycustom" disabled>'+e(t('buy'))+'</button><p class="e" id="cmsg"></p>';return h})}
 function customItems(){return Object.keys(qty).filter(function(k){return qty[k]>0}).map(function(k){return{serviceId:k,qty:qty[k]}})}
 var qseq=0;

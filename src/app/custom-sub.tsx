@@ -40,6 +40,9 @@ export default function CustomSub() {
   const [autoRenew, setAutoRenew] = useState(true);
   const [paying, setPaying] = useState(false);
   const online = !!business?.onlinePayments;
+  // Fără retragere automată (plăți prin NETOPIA): rămâne doar „Plătesc eu în fiecare lună”.
+  const autoOk = business?.autoRenewPay !== false;
+  const renew = autoRenew && autoOk;
 
   useEffect(() => {
     api.getCustomSub().then(setCfg, (e) => setError(errorMessage(e)));
@@ -68,7 +71,7 @@ export default function CustomSub() {
     if (!token || !quote) return;
     setPaying(true);
     try {
-      const { url } = await api.payCustomSub(token, items, autoRenew, barber?.id ?? null);
+      const { url } = await api.payCustomSub(token, items, renew, barber?.id ?? null);
       await Linking.openURL(url);
       router.replace('/subscriptions');
     } catch (e) {
@@ -184,12 +187,12 @@ export default function CustomSub() {
           <Text style={styles.label}>{t('customSub.payHow')}</Text>
           <View style={{ gap: space.sm }}>
             {[
-              { on: true, title: t('customSub.auto'), info: t('customSub.autoInfo', { days: cfg.periodDays }) },
+              ...(autoOk ? [{ on: true, title: t('customSub.auto'), info: t('customSub.autoInfo', { days: cfg.periodDays }) }] : []),
               { on: false, title: t('customSub.manual'), info: t('customSub.manualInfo', { days: cfg.periodDays }) },
             ].map((o) => (
-              <Pressable key={String(o.on)} onPress={() => setAutoRenew(o.on)} accessibilityRole="radio" accessibilityState={{ checked: autoRenew === o.on }}>
-                <Card style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start', borderColor: autoRenew === o.on ? colors.gold : undefined }}>
-                  <Ionicons name={autoRenew === o.on ? 'radio-button-on' : 'radio-button-off'} size={22} color={autoRenew === o.on ? colors.gold : colors.muted} />
+              <Pressable key={String(o.on)} onPress={() => setAutoRenew(o.on)} accessibilityRole="radio" accessibilityState={{ checked: renew === o.on }}>
+                <Card style={{ flexDirection: 'row', gap: space.sm, alignItems: 'flex-start', borderColor: renew === o.on ? colors.gold : undefined }}>
+                  <Ionicons name={renew === o.on ? 'radio-button-on' : 'radio-button-off'} size={22} color={renew === o.on ? colors.gold : colors.muted} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={styles.cardTitle}>{o.title}</Text>
                     <Text style={[styles.muted, { fontSize: 13 }]}>{o.info}</Text>

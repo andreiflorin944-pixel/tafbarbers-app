@@ -16,7 +16,7 @@ import { getCustomSubSettings, quoteCustom } from '../customSubs';
 import { serviceOffers } from '../offers';
 import { BARBER_ALBUM_COL } from '../barberAlbum';
 import { barber, BARBER_SERVICE_COLS, emailTaken, getBusiness, promo, service, type BarberRow, type PromoRow, type ServiceRow } from '../db';
-import { HttpError, type AppEnv } from '../env';
+import { HttpError, paymentProvider, type AppEnv } from '../env';
 import { addDays, iso, isDay, localDay } from '../time';
 import { extraOpenDays } from '../dayHours';
 import { DOCS, legalDoc, type Doc } from '../legal';
@@ -32,6 +32,7 @@ import { applyReferral, type ReferralResult } from '../referrals';
 const refGiven = (v: unknown) => typeof v === 'string' && v.trim() !== '';
 import { publicSocialPromo } from '../socialPromo';
 import { noteWebhook, onlinePaymentsOn, publicBase, verifyStripeSignature } from '../payments';
+import { handleNetopiaIpn, netopiaOn, noteNetopia, verifyNetopiaIpn } from '../netopia';
 import { handleAnyStripeEvent } from '../recurring';
 import { advisorAvailable, getStylePhotos, styleVersion } from '../advisor';
 import { linkTicket, readTicket, socialConfig, socialSignIn, verifyIdToken, type Provider } from '../socialLogin';
@@ -97,7 +98,7 @@ publicRoutes.get('/business', async (c) => {
   const [texts] = await localize(c.env, c.req.query('lang'), [biz], ['tagline', 'description', 'cancellationPolicy']);
   const socialPromo = await publicSocialPromo(c.env, biz);
   const decor = await publicHolidayDecor(c.env, c.req.query('lang'));
-  return c.json({ ...texts, hours, openDays, socialPromo, decor, appearance, onlinePayments: onlinePaymentsOn(c.env), otpSms: auto.otpSms, social: socialConfig(c.env), advisor, styleV: styleVersion(stylePhotos), captchaSiteKey: captchaKey, googleReviewUrl: auto.links?.googleReviewUrl || null, analytics });
+  return c.json({ ...texts, hours, openDays, socialPromo, decor, appearance, onlinePayments: onlinePaymentsOn(c.env), autoRenewPay: paymentProvider(c.env) === 'stripe', otpSms: auto.otpSms, social: socialConfig(c.env), advisor, styleV: styleVersion(stylePhotos), captchaSiteKey: captchaKey, googleReviewUrl: auto.links?.googleReviewUrl || null, analytics });
 });
 
 // Stripe ne anunță aici plățile. Semnătura se verifică pe corpul exact, cu secretul webhook-ului.
@@ -119,6 +120,27 @@ publicRoutes.post('/payments/stripe', async (c) => {
   const result = await handleAnyStripeEvent(c.env, ev, publicBase(c.env, c.req.url));
   await noteWebhook(c.env, 'stripe_webhook', { type: String(ev.type ?? ''), result });
   return c.json({ received: true, result });
+});
+
+// NETOPIA ne anunță aici plățile (IPN). Semnătura (JWT RS512) se verifică pe corpul exact; răspunsul cerut de NETOPIA e { errorCode: 0 }.
+publicRoutes.post('/payments/netopia', async (c) => {
+  if (!netopiaOn(c.env)) throw new HttpError(404, 'not_found');
+  const body = await c.req.text();
+  const bad = await verifyNetopiaIpn(c.env, body, c.req.header('verification-token') ?? c.req.header('authorization'));
+  if (bad) {
+    await noteNetopia(c.env, 'netopia_ipn_bad', { reason: bad });
+    return c.json({ errorType: 2, errorCode: 1, errorMessage: bad }, 400);
+  }
+  let ev: Parameters<typeof handleNetopiaIpn>[1];
+  try {
+    ev = JSON.parse(body);
+  } catch {
+    return c.json({ errorType: 2, errorCode: 1, errorMessage: 'invalid_json' }, 400);
+  }
+  // O eroare neașteptată (ex. baza de date) aruncă mai departe: răspunsul nu e 200, deci NETOPIA retrimite notificarea.
+  const result = await handleNetopiaIpn(c.env, ev);
+  await noteNetopia(c.env, 'netopia_ipn', { result });
+  return c.json({ errorCode: 0 });
 });
 
 // Pozele urcate din panou. Id-ul e nou la fiecare urcare, deci se pot ține în cache oricât.

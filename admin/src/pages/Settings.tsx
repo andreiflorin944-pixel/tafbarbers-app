@@ -78,7 +78,73 @@ type PayStatus = {
   lastWebhookResult: string | null;
   lastBadSignatureAt: string | null;
   toRefund: { count: number; amount: number };
+  provider: 'netopia' | 'stripe' | null;
+  netopia: {
+    on: boolean;
+    mode: 'test' | 'live' | null;
+    missing: { NETOPIA_API_KEY: boolean; NETOPIA_POS_SIGNATURE: boolean };
+    ipnUrl: string;
+    lastIpnAt: string | null;
+    lastIpnResult: string | null;
+    lastBadIpnAt: string | null;
+    lastBadIpnReason: string | null;
+  };
 };
+
+/** NETOPIA Payments (procesator din România): starea cheilor, ultima notificare și pașii de pornire. */
+function NetopiaBlock({ s, when }: { s: PayStatus; when: (iso: string) => string }) {
+  const n = s.netopia;
+  const has = (missing: boolean) => (missing ? <span className="err small">lipsește</span> : <span className="success small">pusă</span>);
+  return (
+    <div className="grid" style={{ gap: 8, border: '1px solid var(--line)', borderRadius: 10, padding: 12 }}>
+      <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <b>NETOPIA Payments (România)</b>
+        <span className={`pill ${n.on ? 'completed' : 'cancelled'}`}>{n.on ? 'Pornită' : 'Neconectată'}</span>
+        {n.mode === 'test' ? <span className="pill confirmed">Mod test (sandbox): fără bani reali</span> : null}
+        {n.mode === 'live' ? <span className="pill completed">Mod live: bani reali</span> : null}
+      </div>
+      <div className="muted small">
+        {s.provider === 'netopia'
+          ? 'Plățile noi (programări, comenzi, carduri cadou, abonamente) merg prin NETOPIA. Plățile vechi făcute prin Stripe se returnează tot prin Stripe, cât timp cheile Stripe rămân puse. Cu NETOPIA abonamentele se plătesc o dată pe lună (fără retragere automată); cele pornite deja în Stripe merg mai departe.'
+          : 'Când pui ambele chei NETOPIA, plățile noi trec singure de la Stripe la NETOPIA. Ca să revii la Stripe, ștergi cheia NETOPIA_API_KEY.'}
+      </div>
+      <table>
+        <tbody>
+          <tr>
+            <td>NETOPIA_API_KEY</td>
+            <td>{has(n.missing.NETOPIA_API_KEY)}</td>
+          </tr>
+          <tr>
+            <td>NETOPIA_POS_SIGNATURE</td>
+            <td>{has(n.missing.NETOPIA_POS_SIGNATURE)}</td>
+          </tr>
+          <tr>
+            <td>Ultima notificare (IPN)</td>
+            <td className="small">{n.lastIpnAt ? `${when(n.lastIpnAt)}${n.lastIpnResult ? ` · ${n.lastIpnResult}` : ''}` : <span className="muted">niciuna încă</span>}</td>
+          </tr>
+          {n.lastBadIpnAt ? (
+            <tr>
+              <td>Notificare respinsă</td>
+              <td className="small err">
+                {when(n.lastBadIpnAt)} · {n.lastBadIpnReason}
+                {n.lastBadIpnReason === 'bad_pos' ? ': semnătura POS pusă aici nu e cea a punctului de vânzare din NETOPIA.' : ''}
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </table>
+      <b className="small">Adresa de notificare (IPN), dacă NETOPIA ți-o cere</b>
+      <Copy text={n.ipnUrl} />
+      <b className="small">Pașii (în Terminal, în folderul backend)</b>
+      <div className="small muted">1. Cheia API: NETOPIA → Profil (dreapta sus) → Securitate → Cheie API → Generează. O lipești când ți-o cere comanda:</div>
+      <Copy text="npx wrangler secret put NETOPIA_API_KEY" />
+      <div className="small muted">2. Semnătura POS: NETOPIA → Puncte de vânzare → Setări tehnice (XXXX-XXXX-XXXX-XXXX-XXXX):</div>
+      <Copy text="npx wrangler secret put NETOPIA_POS_SIGNATURE" />
+      <div className="small muted">Doar pentru probe în sandbox (fără bani reali) pui și „1” aici, iar după probă o ștergi cu „npx wrangler secret delete NETOPIA_SANDBOX”:</div>
+      <Copy text="npx wrangler secret put NETOPIA_SANDBOX" />
+    </div>
+  );
+}
 
 /** O comandă de terminal sau o valoare de lipit, cu buton de copiere. */
 function Copy({ text }: { text: string }) {
@@ -183,6 +249,8 @@ function OnlinePayments() {
               ? 'Clienții pot plăti din aplicație programările, comenzile, cardurile cadou și abonamentele, iar echipa poate cere plata în aplicație. La orice anulare (programare, comandă, card cadou, abonament) banii rămân sold în contul clientului (se folosesc la următoarea programare); doar tu îi returnezi pe card, din Plăți online.'
               : 'Până pornește, totul se plătește la salon și butoanele de plată online nu apar în aplicație.'}
           </div>
+          {s.netopia ? <NetopiaBlock s={s} when={when} /> : null}
+          {s.provider === 'netopia' ? <b>Stripe (rămâne doar pentru plățile vechi și abonamentele recurente pornite deja)</b> : null}
           <table>
             <tbody>
               <tr>
