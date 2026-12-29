@@ -246,7 +246,7 @@ type PushView = {
   catalogError: string;
   counts: Record<string, number>;
   log: PushEntry[];
-  manual?: Array<{ bookingId: string; startsAt: string; fromAt: string | null; clientName: string; barberName: string }>;
+  manual?: Array<{ bookingId: string; startsAt: string; fromAt: string | null; clientName: string; barberName: string; action?: 'cancel_old' | 'cancel' }>;
 };
 const PUSH_STATE: Record<PushEntry['state'], [string, string]> = {
   synced: ['În Barberly', 'completed'],
@@ -410,19 +410,27 @@ export function BarberlyPushCard() {
           ) : null}
           {v.manual?.length ? (
             <div style={{ marginTop: 12, padding: 12, border: '1px solid #c9a24b', borderRadius: 10 }}>
-              <b>De mutat de mână în Barberly ({v.manual.length})</b>
+              <b>De anulat de mână în Barberly ({v.manual.length})</b>
               <p className="muted small" style={{ marginTop: 4 }}>
-                Aceste programări au venit din Barberly și le-ați mutat la noi. Pe ele nu le putem muta noi în Barberly (sunt ale clientului acolo), așa că acolo au rămas la
-                ora veche. Mută-le și în Barberly, apoi apasă „Am mutat-o”.
+                Pe acestea Barberly nu ne lasă să le schimbăm singuri. <b>Mutată</b> = a venit din Barberly și ați mutat-o la noi: ora nouă am ocupat-o deja noi în
+                Barberly, deci acolo <b>anulează doar ora veche</b> (nu o muta, că ora nouă e ocupată). <b>Anulată</b> = anulată la noi, dar încă stă în Barberly: anuleaz-o
+                acolo. Când vine e-mailul de anulare de la Barberly, rândul dispare singur; altfel apasă „Am făcut-o”.
               </p>
               {v.manual.map((m) => (
                 <div key={m.bookingId} className="row" style={{ gap: 8, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', marginBottom: 6 }}>
-                  <span className="small">
-                    <b>{m.clientName}</b> · {m.barberName}: {m.fromAt ? `${date(m.fromAt)}, ${time(m.fromAt)} → ` : ''}
-                    <b>
-                      {date(m.startsAt)}, {time(m.startsAt)}
-                    </b>
-                  </span>
+                  {m.action === 'cancel' ? (
+                    <span className="small">
+                      <b>Anulată</b> · <b>{m.clientName}</b> · {m.barberName}: anulează în Barberly ora{' '}
+                      <b>
+                        {date(m.startsAt)}, {time(m.startsAt)}
+                      </b>
+                    </span>
+                  ) : (
+                    <span className="small">
+                      <b>Mutată</b> · <b>{m.clientName}</b> · {m.barberName}: anulează în Barberly ora veche{' '}
+                      <b>{m.fromAt ? `${date(m.fromAt)}, ${time(m.fromAt)}` : ''}</b> (la noi e acum {date(m.startsAt)}, {time(m.startsAt)})
+                    </span>
+                  )}
                   <button
                     className="ghost small"
                     disabled={busy}
@@ -433,7 +441,7 @@ export function BarberlyPushCard() {
                       })
                     }
                   >
-                    Am mutat-o
+                    Am făcut-o
                   </button>
                 </div>
               ))}
