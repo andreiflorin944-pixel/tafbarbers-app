@@ -25,6 +25,7 @@ import { unsubscribePublic } from './unsubscribe';
 import { giftWebPublic } from './giftWeb';
 import { webShopPublic } from './webShop';
 import { netopiaReturnUrl } from './netopia';
+import { mcpRoutes } from './mcp';
 
 const app = new Hono<AppEnv>();
 
@@ -72,6 +73,8 @@ app.route('/v1', analyticsPublic);
 app.route('/', giftWebPublic);
 // „Contul meu” pe site: abonamente, abonament personalizat, produse, cumpărate cu cardul fără aplicație (/cont, /cont/gata).
 app.route('/', webShopPublic);
+// Conectorul Claude pentru administrare (doar proprietarul): /mcp + intrarea OAuth (/oauth/*, /.well-known/*). Vezi mcp.ts.
+app.route('/', mcpRoutes((req, env, ctx) => app.fetch(req, env, ctx as ExecutionContext)));
 app.route('/v1', publicRoutes);
 // Verificarea „nu sunt robot” (pagina deschisă de aplicație înainte de cererea unui cod).
 app.route('/v1', captchaPublic);

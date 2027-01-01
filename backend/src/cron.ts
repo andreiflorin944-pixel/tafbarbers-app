@@ -154,6 +154,11 @@ export async function scheduled(env: Env) {
     // Greșelile de parolă vechi (fereastra și blocarea țin 15 minute).
     env.DB.prepare('DELETE FROM login_failures WHERE first_at < ? AND (locked_until IS NULL OR locked_until < ?)').bind(iso(new Date(now - 3_600_000)), iso(new Date(now))),
   ]);
+  // Conectorul Claude (mcp.ts): codurile și cheile de reînnoire expirate. Separat: nu oprește curățenia de mai sus înainte de migrarea 0083.
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM oauth_codes WHERE expires_at < ?').bind(iso(new Date(now))),
+    env.DB.prepare('DELETE FROM oauth_refresh WHERE expires_at < ?').bind(iso(new Date(now))),
+  ]).catch(() => undefined);
 }
 
 async function reminders(
