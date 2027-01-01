@@ -32,6 +32,12 @@ export function normalizePhone(raw: unknown): string {
   if (p.startsWith('00')) p = '+' + p.slice(2);
   if (/^07\d{8}$/.test(p)) p = '+4' + p;
   if (/^7\d{8}$/.test(p)) p = '+40' + p;
+  // Prefixe scrise greșit (des în fișele aduse din Barberly), ca același om să nu ajungă pe două fișe:
+  // 407… fără „+”, +40 07… (zeroul în plus), +40 0033…/+4033… (număr francez cu prefixul României în față), +33 06… (zeroul francez în plus).
+  if (/^407\d{8}$/.test(p)) p = '+' + p;
+  if (/^\+4007\d{8}$/.test(p)) p = '+40' + p.slice(4);
+  if (/^\+40(00)?33[1-9]\d{8}$/.test(p)) p = '+' + p.slice(p.indexOf('33', 3));
+  if (/^\+330[1-9]\d{8}$/.test(p)) p = '+33' + p.slice(4);
   if (!/^\+\d{8,15}$/.test(p)) throw new HttpError(400, 'invalid_phone');
   return p;
 }
