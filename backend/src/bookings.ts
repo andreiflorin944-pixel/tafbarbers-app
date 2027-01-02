@@ -174,6 +174,7 @@ export async function createBooking(
   if (input.source !== 'admin') {
     const { claimForClient } = await import('./barberlyPush');
     if ((await claimForClient(env, id).catch(() => 'later' as const)) === 'taken') {
+      await barberlyRefused(env, id, input.clientId, barberId, start.getTime(), end.getTime());
       await env.DB.batch([env.DB.prepare('DELETE FROM booking_extras WHERE booking_id = ?').bind(id), env.DB.prepare('DELETE FROM bookings WHERE id = ?').bind(id)]);
       throw new HttpError(409, 'slot_unavailable');
     }
@@ -443,7 +444,11 @@ export async function moveByClient(env: Env, id: string, clientId: string, start
   // Ora nouă se ia întâi și în Barberly: un client de acolo, încă necopiat la noi (e-mailul vine cu întârziere), nu se suprapune.
   const { claimMoveForClient } = await import('./barberlyPush');
   const claim = await claimMoveForClient(env, id, iso(start)).catch(() => ({ result: 'later' as const, commit: undefined, undo: undefined }));
-  if (claim.result === 'taken') throw new HttpError(409, 'slot_unavailable');
+  if (claim.result === 'taken') {
+    const s0 = start.getTime();
+    await barberlyRefused(env, id, clientId, cur.barberId, s0, s0 + (Date.parse(cur.end) - Date.parse(cur.start)), true);
+    throw new HttpError(409, 'slot_unavailable');
+  }
   // Ora e verificată mai sus pentru client; mutarea propriu-zisă (cu verificarea suprapunerii în aceeași instrucțiune) e cea din panou.
   let updated;
   try {
@@ -608,4 +613,23 @@ export async function expireRequests(env: Env, now = new Date()) {
     }
   }
   return n;
+}
+
+/**
+ * Barberly a refuzat ora aleasă de client (acolo e ocupată, la noi liberă). Ora se ascunde câteva ore pentru clienți,
+ * iar echipa (frizerul, proprietarul) primește o singură dată un anunț, ca să verifice în Barberly ce ocupă ora
+ * (de obicei o pauză sau un timp blocat pus direct acolo). Nu aruncă niciodată.
+ */
+async function barberlyRefused(env: Env, bookingId: string, clientId: string, barberId: string, s: number, e: number, moving = false) {
+  try {
+    const { rememberBusy } = await import('./barberlyBusy');
+    const first = await rememberBusy(env, { barberId, s, e, clientId });
+    if (!first) return;
+    const b = await getBooking(env, bookingId);
+    if (!b) return;
+    const { notifyStaff } = await import('./staffNotify');
+    await notifyStaff(env, { ...b, start: new Date(s).toISOString(), end: new Date(e).toISOString() }, 'barberly_busy', null, { moving });
+  } catch (err) {
+    console.error('barberly refused', bookingId, err);
+  }
 }

@@ -354,7 +354,9 @@ try {
   r = await req('GET', `/admin/bookings?from=${cday}T00:00:00Z&to=${cday}T23:59:59Z`, null, at);
   ok(!JSON.stringify(r.body ?? '').includes('Client Site'), 'refused booking not kept');
   r = await reqc('GET', `/availability?serviceId=svc-beard&barberId=barber-andrei&day=${cday}`);
-  ok(r.body.some((x) => x.start === cs), 'slot still free at ours (taken only in Barberly)');
+  ok(!r.body.some((x) => x.start === cs), 'slot refused by Barberly hidden from clients for a while (no endless „just taken”)');
+  r = await req('GET', `/admin/bookings?from=${cday}T00:00:00Z&to=${cday}T23:59:59Z`, null, at);
+  ok(r.status === 200, 'panel still works');
   // Ziua închisă în Barberly (ex. prea departe pentru Barberly) și fără programări venite de acolo: nu e alt client, programarea se face.
   let fday = '';
   let fslots = [];
@@ -391,12 +393,15 @@ try {
   r = await reqc('GET', '/me/bookings', null, ct);
   ok(JSON.stringify(r.body).includes(cs2), 'booking stays at the old time');
   busy.length = 0;
+  r = await reqc('GET', `/availability?serviceId=svc-beard&barberId=barber-andrei&day=${cday}`);
+  ok(!r.body.some((x) => x.start === cs3), 'time refused by Barberly on move also hidden from clients');
   // Pe o oră liberă și în Barberly: mutată acolo pe loc (același id), cron-ul nu mai are ce face.
+  const cs4 = cslots[4].start;
   calls.length = 0;
-  r = await reqc('POST', `/bookings/${mine?.id}/move`, { start: cs3 }, ct);
+  r = await reqc('POST', `/bookings/${mine?.id}/move`, { start: cs4 }, ct);
   ok(r.status === 200, `client move on free slot ${r.status} ${JSON.stringify(r.body)}`);
   const mput = calls.find((c) => c.method === 'PUT' && c.url === `/v1/bookings/${bid}`);
-  ok(mput && mput.body.timeSlot.startMinutesOfDay === lm(cs3), `moved in Barberly right away ${JSON.stringify(mput?.body.timeSlot)}`);
+  ok(mput && mput.body.timeSlot.startMinutesOfDay === lm(cs4), `moved in Barberly right away ${JSON.stringify(mput?.body.timeSlot)}`);
   calls.length = 0;
   await req('POST', '/admin/barberly/push/run', {}, at);
   ok(!calls.some((c) => c.url === `/v1/bookings/${bid}` || (c.method === 'POST' && c.url === '/v1/bookings' && c.body.note.includes('Client Site'))), 'cron does not move it again');
