@@ -27,7 +27,14 @@ export default function Bookings() {
     if (token) api.getWaitlist(token).then(setWaitlist, () => undefined);
     else setWaitlist([]);
   }, [token]);
-  useFocusEffect(loadWaitlist);
+  // La fiecare intrare pe ecran se reîncarcă și programările: cele puse între timp de salon (din panou sau din Barberly) apar imediat,
+  // fără ca clientul să închidă aplicația.
+  useFocusEffect(
+    useCallback(() => {
+      loadWaitlist();
+      refreshBookings();
+    }, [loadWaitlist, refreshBookings]),
+  );
   // La întoarcerea de pe pagina de plată, reîncărcăm ca să apară „plătită online”.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (st) => st === 'active' && refreshBookings());

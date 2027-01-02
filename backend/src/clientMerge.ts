@@ -320,3 +320,27 @@ export async function clientIdByPhone(env: Env, phone: string): Promise<string |
     .first<{ id: string }>();
   return r?.id ?? null;
 }
+
+/** Ultimele 9 cifre ale numărului: același număr scris cu alt prefix (+40 7…, +4007…, 0040 7…) are aceleași. */
+export const phoneTail = (phone: string) => phone.replace(/\D/g, '').slice(-9);
+
+/**
+ * Fișa pentru un număr venit din afară (e-mail Barberly, panou): cea cu numărul exact, cea în care a fost îmbinat numărul,
+ * apoi una singură cu același număr scris diferit (ultimele 9 cifre). La mai multe potriviri de felul ăsta se alege contul din
+ * aplicație (cu numărul dovedit), dacă e unul singur; altfel niciuna (nu ghicim între doi oameni).
+ */
+export async function findClientForPhone(env: Env, phone: string): Promise<string | null> {
+  const exact = await clientIdByPhone(env, phone);
+  if (exact) return exact;
+  const tail = phoneTail(phone);
+  if (tail.length < 9) return null;
+  const r = await env.DB.prepare(
+    `SELECT id, terms_accepted_at IS NOT NULL AND coalesce(phone_unverified, 0) = 0 AS app FROM clients
+     WHERE substr(phone, -9) = ? AND phone LIKE '+%' AND deleted_at IS NULL AND id != '${WALKIN_ID}' LIMIT 5`,
+  )
+    .bind(tail)
+    .all<{ id: string; app: number }>();
+  if (r.results.length === 1) return r.results[0].id;
+  const apps = r.results.filter((x) => x.app);
+  return apps.length === 1 ? apps[0].id : null;
+}
