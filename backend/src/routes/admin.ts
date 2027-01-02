@@ -105,7 +105,8 @@ import { getAppearance, isImageUrl, MEDIA_MAX, MEDIA_TYPES, saveAppearance } fro
 import { addAlbumPhoto, BARBER_ALBUM_COL, deleteAlbumPhoto, getAlbum } from '../barberAlbum';
 import { cancelDebt, clientDebts, settleDebts } from '../debts';
 import { WALKIN_ID } from '../walkin';
-import { clientIdByPhone, duplicateSummary, markNotDuplicates, mergeClients, pickKeep, profiles as mergeProfiles, scanDuplicates } from '../clientMerge';
+import { appAccountsCheck, autoFixAppAccounts, lookupClient } from '../appAccountsCheck';
+import { clientIdByPhone, duplicateSummary, findClientForPhone, markNotDuplicates, mergeClients, pickKeep, profiles as mergeProfiles, scanDuplicates } from '../clientMerge';
 
 /** Iconițele pe care le poate avea un banner (nume din Ionicons; aplicația folosește varianta cu contur). */
 const PROMO_ICONS: string[] = ['pricetag', 'flame', 'school', 'bag-handle', 'cut', 'sparkles', 'star', 'diamond', 'gift', 'water', 'hourglass', 'trophy', 'people', 'ribbon', 'flash', 'heart'];
@@ -1210,11 +1211,11 @@ adminRoutes.post('/bookings', async (c) => {
     if (!cl) throw new HttpError(404, 'client_not_found');
   }
   const phone = cl ? '' : normalizePhone(b.phone);
-  if (!cl) cl = await c.env.DB.prepare('SELECT id, name FROM clients WHERE phone = ?').bind(phone).first<{ id: string; name: string }>();
   if (!cl) {
-    // Număr îmbinat într-o fișă (Posibile duplicate): programarea merge pe fișa păstrată.
-    const merged = await clientIdByPhone(c.env, phone);
-    if (merged) cl = await c.env.DB.prepare('SELECT id, name FROM clients WHERE id = ?').bind(merged).first<{ id: string; name: string }>();
+    // Numărul exact, un număr îmbinat într-o fișă (Posibile duplicate) sau același număr scris diferit: programarea merge pe
+    // fișa clientului (cea din aplicație, dacă are cont), ca el s-o vadă în aplicație.
+    const found = await findClientForPhone(c.env, phone);
+    if (found) cl = await c.env.DB.prepare('SELECT id, name FROM clients WHERE id = ?').bind(found).first<{ id: string; name: string }>();
   }
   if (!cl) {
     cl = { id: newId('cl'), name: (b.name ?? '').trim() };
@@ -1983,6 +1984,10 @@ adminRoutes.post('/clients/duplicates/not-same', ownerOnly, async (c) => {
   const b = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
   return c.json(await markNotDuplicates(c.env, b.ids, c.get('admin').adminId));
 });
+// Clienți → Verificare conturi aplicație: clienții cu cont care nu își văd programările (stau pe altă fișă a lor), doar proprietarul.
+adminRoutes.get('/clients/app-check', ownerOnly, async (c) => c.json(await appAccountsCheck(c.env)));
+adminRoutes.get('/clients/app-check/lookup', ownerOnly, async (c) => c.json(await lookupClient(c.env, c.req.query('q') ?? '')));
+adminRoutes.post('/clients/app-check/fix-safe', ownerOnly, async (c) => c.json(await autoFixAppAccounts(c.env)));
 // Cele două fișe alăturate, înainte de îmbinare (și din fișa clientului: „Îmbină cu alt client”).
 adminRoutes.get('/clients/merge/preview', ownerOnly, async (c) => {
   const keep = c.req.query('keep') ?? '';

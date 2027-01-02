@@ -36,11 +36,14 @@ export function parseIdentifier(raw: unknown): Identifier | null {
 
 export type PasswordAccount = { id: string; phone: string; email: string | null; password_hash: string | null; phone_unverified: number; terms_accepted_at: string | null };
 
-/** Conturile (active) cu acest e-mail sau telefon; cel mai vechi primul. De obicei unul singur. */
+/**
+ * Conturile (active) cu acest e-mail sau telefon. De obicei unul singur. Când același e-mail e pe mai multe fișe (ex. una adusă din
+ * Barberly și una din aplicație), primul e contul din aplicație, ca clientul să intre acolo unde îi sunt programările; apoi cel mai vechi.
+ */
 export async function findAccounts(env: Env, id: Identifier): Promise<PasswordAccount[]> {
   const where = id.kind === 'email' ? 'lower(email) = ?' : 'phone = ?';
   const r = await env.DB.prepare(
-    `SELECT id, phone, email, password_hash, phone_unverified, terms_accepted_at FROM clients WHERE ${where} AND deleted_at IS NULL ORDER BY created_at LIMIT 3`,
+    `SELECT id, phone, email, password_hash, phone_unverified, terms_accepted_at FROM clients WHERE ${where} AND deleted_at IS NULL ORDER BY terms_accepted_at IS NULL, created_at LIMIT 3`,
   )
     .bind(id.value)
     .all<PasswordAccount>();

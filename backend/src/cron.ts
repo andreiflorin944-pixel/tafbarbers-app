@@ -15,6 +15,7 @@ import { applyRetention, retentionDue } from './retention';
 import { cleanInactive } from './inactive';
 import { sendTaskReminders } from './taskReminders';
 import { runBarberlyPush } from './barberlyPush';
+import { autoFixAppAccountsHourly } from './appAccountsCheck';
 
 /**
  * Rulează la fiecare 5 minute: reminder-e (24h și 2h înainte), cererile de programare expirate, lista de așteptare, campanii programate, urări de ziua clientului,
@@ -68,6 +69,14 @@ export async function scheduled(env: Env) {
     await autoReviewRequests(env, now);
   } catch (e) {
     await recordServerError(env, 'cron: review requests failed', e);
+  }
+
+  // Conturile din aplicație: fișele aceluiași om cu numărul scris diferit (ex. din Barberly) se îmbină în cont, o dată pe oră,
+  // ca programările de pe ele să apară în aplicație.
+  try {
+    await autoFixAppAccountsHourly(env, new Date(now));
+  } catch (e) {
+    await recordServerError(env, 'cron: app accounts check failed', e);
   }
 
   // Anunțul despre trecerea din Barberly: tranșa zilei pe e-mail (oprit până îl pornește proprietarul).

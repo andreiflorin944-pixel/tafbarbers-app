@@ -1,3 +1,5 @@
+import { autoFixAppAccounts } from '../appAccountsCheck';
+import { phoneTail } from '../clientMerge';
 import { packageWindowFor } from '../giftPackage';
 import { Hono } from 'hono';
 import { appAnalyticsOn } from '../tracking';
@@ -391,6 +393,16 @@ publicRoutes.post('/auth/verify', async (c) => {
       )
       .run();
     await recordConsent(c.env, c, client.id, { source: 'register', terms: true, marketing: { push: !!mk, email: !!mk, sms: !!mk }, lang: body.lang, sign });
+    // Număr dovedit prin SMS: fișa veche a aceluiași număr scris diferit (ex. +4007… adusă din Barberly) se îmbină imediat în cont,
+    // ca programările și vizitele de acolo să apară în aplicație de la prima intrare.
+    if (row.channel === 'sms') {
+      try {
+        await autoFixAppAccounts(c.env, phoneTail(phone));
+      } catch (e) {
+        console.error('app check', e);
+      }
+    }
+    // După îmbinare: cine a mai fost la salon (vizite pe fișa veche) nu primește codul de recomandare.
     referral = await applyReferral(c.env, client.id, body.ref);
   } else {
     // Contul a fost creat cu cod pe e-mail (numărul nu a fost dovedit), iar acum cineva intră cu cod prin SMS pe acel număr:

@@ -35,6 +35,7 @@ import { AppsPage } from './pages/Apps';
 import { WebsitePage } from './pages/Website';
 import { BarberlyPage } from './pages/Barberly';
 import { DuplicatesPage } from './pages/Duplicates';
+import { AppAccountsPage } from './pages/AppAccounts';
 import { RequestsBell } from './Requests';
 import { InstallButton } from './Install';
 
@@ -47,6 +48,7 @@ const PAGES = [
   { key: 'clients', label: 'Clienți', show: (m: Me) => m.permissions.clients, el: ClientsPage },
   { key: 'clients-cleanup', label: 'Curățenie conturi', show: (m: Me) => m.owner, el: ClientCleanupPage },
   { key: 'clients-duplicates', label: 'Posibile duplicate', show: (m: Me) => m.owner, el: DuplicatesPage },
+  { key: 'clients-app-check', label: 'Verificare conturi aplicație', show: (m: Me) => m.owner, el: AppAccountsPage },
   { key: 'services', label: 'Servicii', show: (m: Me) => m.owner, el: ServicesPage },
   { key: 'barbers', label: 'Frizeri și program', show: (m: Me) => m.owner, el: BarbersPage },
   { key: 'shop', label: 'Magazin', show: (m: Me) => m.owner || m.permissions.shop, el: ShopPage },
@@ -140,7 +142,7 @@ const NAV: NavSection[] = [
     label: 'Clienți',
     icon: 'clients',
     groups: [
-      { items: [{ label: 'Lista clienților (import / export)', to: 'clients' }, { label: 'Posibile duplicate', to: 'clients-duplicates' }, { label: 'Curățenie conturi', to: 'clients-cleanup' }] },
+      { items: [{ label: 'Lista clienților (import / export)', to: 'clients' }, { label: 'Posibile duplicate', to: 'clients-duplicates' }, { label: 'Verificare conturi aplicație', to: 'clients-app-check' }, { label: 'Curățenie conturi', to: 'clients-cleanup' }] },
       { title: 'Analize', items: [{ label: 'Clienți TOP-100', to: 'reports/top100' }, { label: 'Păstrarea clienților', to: 'reports/retention' }, { label: 'Clienți noi vs. care revin', to: 'reports/new-returning' }] },
     ],
   },

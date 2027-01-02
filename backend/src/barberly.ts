@@ -1,4 +1,4 @@
-import { clientIdByPhone } from './clientMerge';
+import { findClientForPhone } from './clientMerge';
 import { Hono, type Context, type Next } from 'hono';
 import { newId, normalizePhone, randomToken, sha256 } from './auth';
 import { getBooking, HOLDS_SLOT, logBookingEvent } from './bookings';
@@ -265,16 +265,19 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
     }
   }
 
+  // Fișa clientului din e-mail (aceeași pentru anulare, mutare și programare nouă).
+  const cid = walkin || !p.phone ? null : await findClientForPhone(env, p.phone);
+
   if (p.kind === 'cancel') {
     const b = walkin
       ? await env.DB.prepare(`SELECT id FROM bookings WHERE client_id = ? AND barberly_ref LIKE ? AND status IN ${HOLDS_SLOT} LIMIT 1`)
           .bind(WALKIN_ID, `${WALKIN_KEY}|${iso(start)}|%`)
           .first<{ id: string }>()
       : await env.DB.prepare(
-          `SELECT b.id FROM bookings b JOIN clients c ON c.id = b.client_id
-           WHERE c.phone = ? AND b.starts_at = ? AND b.status IN ${HOLDS_SLOT} ORDER BY b.barberly_ref IS NULL LIMIT 1`,
+          `SELECT b.id FROM bookings b
+           WHERE b.client_id = ? AND b.starts_at = ? AND b.status IN ${HOLDS_SLOT} ORDER BY b.barberly_ref IS NULL LIMIT 1`,
         )
-          .bind(p.phone, iso(start))
+          .bind(cid ?? '', iso(start))
           .first<{ id: string }>();
     if (!b) {
       // Venită din Barberly la ora asta, dar anulată sau mutată între timp la noi: e-mailul e anularea ei de acolo (făcută de mână, din lista din panou).
@@ -358,10 +361,10 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
   if (p.kind === 'change' && !walkin) {
     // E-mailul de modificare are doar ora nouă: dacă clientul are o singură programare viitoare venită din Barberly, aceea se mută.
     const prev = await env.DB.prepare(
-      `SELECT b.id, b.starts_at, b.barber_id FROM bookings b JOIN clients c ON c.id = b.client_id
-       WHERE c.phone = ? AND b.barberly_ref IS NOT NULL AND b.status IN ${HOLDS_SLOT} AND b.starts_at > ?`,
+      `SELECT b.id, b.starts_at, b.barber_id FROM bookings b
+       WHERE b.client_id = ? AND b.barberly_ref IS NOT NULL AND b.status IN ${HOLDS_SLOT} AND b.starts_at > ?`,
     )
-      .bind(p.phone, iso(now))
+      .bind(cid ?? '', iso(now))
       .all<{ id: string; starts_at: string; barber_id: string }>();
     // Mutată deja la noi la aceeași oră (ex. mutată întâi în panou, apoi și în Barberly): nu e programare nouă, doar se pune ora nouă ca referință.
     const same = prev.results.find((r) => r.starts_at === iso(start) && r.barber_id === barber.id);
@@ -389,14 +392,13 @@ export async function applyMail(env: Env, p: ParsedMail, now = new Date()): Prom
     }
   }
 
+  // Fișa clientului: după număr, după un număr îmbinat în ea sau după același număr scris diferit (ex. +4007… față de +407…),
+  // ca programarea să ajungă pe contul din aplicație al clientului, nu pe o fișă nouă pe care el n-o vede.
   let client = walkin
     ? { id: WALKIN_ID, name: WALKIN_LABEL }
-    : await env.DB.prepare('SELECT id, name FROM clients WHERE phone = ? AND deleted_at IS NULL').bind(p.phone).first<{ id: string; name: string }>();
-  if (!client && p.phone) {
-    // Numărul a fost îmbinat în altă fișă (Posibile duplicate): programarea merge acolo, fără fișă nouă.
-    const merged = await clientIdByPhone(env, p.phone);
-    if (merged) client = await env.DB.prepare('SELECT id, name FROM clients WHERE id = ?').bind(merged).first<{ id: string; name: string }>();
-  }
+    : cid
+      ? await env.DB.prepare('SELECT id, name FROM clients WHERE id = ?').bind(cid).first<{ id: string; name: string }>()
+      : null;
   if (!client) {
     client = { id: newId('cl'), name: p.clientName.slice(0, 80) };
     await env.DB.prepare('INSERT INTO clients (id, phone, name, marketing_push) VALUES (?, ?, ?, 0)').bind(client.id, p.phone, client.name).run();
