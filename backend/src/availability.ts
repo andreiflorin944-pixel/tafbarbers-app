@@ -6,6 +6,7 @@ import { iso, localToUtc } from './time';
 import { blocksForDay, blocksTime } from './blocks';
 import { isClubMember } from './subscriptions';
 import { hoursOnDay } from './dayHours';
+import { busyHints } from './barberlyBusy';
 
 /** `membersOnly`: ora cade în intervalul „Doar membri TAF Club” (o văd doar membrii și echipa). */
 export type Slot = { start: string; end: string; barberId: string; membersOnly?: boolean };
@@ -141,6 +142,10 @@ export async function availability(
   for (const t of off.results) {
     const iv = { s: Date.parse(t.starts_at), e: Date.parse(t.ends_at) };
     for (const b of t.barber_id ? [t.barber_id] : barbers) blocked.get(b)?.push(iv);
+  }
+  // Ore refuzate de Barberly cu puțin timp în urmă (acolo e ocupat, la noi nu se vede): clienții nu le mai văd ca libere.
+  if (access !== 'staff' && !opts.anyTime) {
+    for (const h of await busyHints(env, barbers)) blocked.get(h.barberId)?.push({ s: h.s, e: h.e });
   }
   // Blocurile din program: pauza, liberul, cursul etc. scot orele; „doar membri” le lasă doar pentru membri.
   const members = new Map<string, Interval[]>(barbers.map((b) => [b, []]));
